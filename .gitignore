@@ -1,0 +1,20 @@
+/bin/
+/.skgo/
+/web/node_modules/
+/web/.svelte-kit/
+/web/build/*
+!/web/build/.gitkeep
+/native/build/
+/native/Generated.swift
+/skgo-plugins.json
+
+/internal/skgo/skgo.plugin-outputs.json
+/ephemeral/setup/
+/dist/
+!/skgo-plugins.json
+/ephemeral/proof/tooling/native-observe
+
+# Local proof evidence and work logs
+/ephemeral/
+/PROGRESS.md
+/PROOF.md

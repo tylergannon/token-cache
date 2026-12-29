@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "bundleId": "local.tyler.tokencache",
+  "presets": {
+    "axi-proof": {
+      "goTags": ["token_cache_axi_proof"],
+      "bundleSuffix": "axi-proof",
+      "info": {
+        "CFBundleDisplayName": "Token Cache AXI Proof",
+        "TokenCacheWindowTitle": "Token Cache AXI Proof"
+      }
+    }
+  }
+}

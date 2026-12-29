@@ -1,0 +1,15 @@
+{
+  "plugins": [
+    {
+      "id": "native-shell",
+      "version": "v0.1.5",
+      "skgoVersion": "v0.47.0",
+      "artifact": "https://github.com/tylergannon/skgo/releases/download/plugins/native-shell/v0.1.5/native-shell-v0.1.5-skgo-v0.47.0-darwin-arm64.so",
+      "sha256": "a3cd4e4a18871f80b997b03c1a23078ee49453a8fc8ebbd11db48e3cc43c7570",
+      "selections": [
+        "src/routes/cache.remote.ts#inspectCache",
+        "src/routes/cache.remote.ts#changeCache"
+      ]
+    }
+  ]
+}
