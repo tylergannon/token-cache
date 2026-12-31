@@ -133,6 +133,11 @@ func TestNativeCitationJourney(t *testing.T) {
 	assertCLI(t, tmp, 0, "Print the skill that Rex gives agents.", "rex", "search", "Agent skill context")
 	assertCLI(t, tmp, 0, rel+":3318-3328", "rex", "show", "index/topics/interface-reference.md")
 	assertCLI(t, tmp, 0, "path: library/"+rel, "rex", "show", rel+":L3318-L3328")
+	writeFixture(t, lib, "library/web/blank-end.txt", "original passage\n\n")
+	out := assertCLI(t, tmp, 0, "lines: 1-2 of 2", "rex", "show", "web/blank-end.txt:L1-L2")
+	if strings.Contains(out, "continue") {
+		t.Fatalf("an evidence range ending with a blank line should not suggest continuing: %s", out)
+	}
 	writeFixture(t, lib, rel, "root source takes precedence\n")
 	assertCLI(t, tmp, 0, "root source takes precedence", "rex", "show", rel+":L1")
 
@@ -167,6 +172,7 @@ func TestDerivedIndexesJourney(t *testing.T) {
 		assertCLI(t, tmp, 0, root, "harness")
 	}
 	assertCLI(t, tmp, 0, "Zig JSON and supporting prior art", "harness")
+	assertCLI(t, tmp, 0, "search --index indexes/43d4d", "harness", "show", "indexes/43d4d/README.md")
 	assertCLI(t, tmp, 2, "choose an index", "harness", "search", "discriminator")
 	assertCLI(t, tmp, 2, "unknown index", "harness", "search", "--index", "indexes/../web", "discriminator")
 	assertCLI(t, tmp, 0, "original shared corpus line", "harness", "search", "--index", "indexes/43d4d", "discriminator")

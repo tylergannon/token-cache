@@ -706,7 +706,13 @@ func showView(e libraryEntry, loc location, raw string) (any, error) {
 	if cites := citationsIn(strings.Join(s.Lines, "\n")); len(cites) > 0 {
 		v.Next = append(v.Next, nx("subject "+e.Name+" show "+shellQuote(cites[0])+"  # cited evidence")...)
 	}
-	v.Next = append(v.Next, nx("subject "+e.Name+" search WORDS...")...)
+	searchHint := "subject " + e.Name + " search WORDS..."
+	if parts := strings.SplitN(s.Path, "/", 3); len(parts) == 3 {
+		if root := parts[0] + "/" + parts[1]; derivedIndexRE.MatchString(root) {
+			searchHint = "subject " + e.Name + " search --index " + root + " WORDS..."
+		}
+	}
+	v.Next = append(v.Next, nx(searchHint)...)
 	return v, nil
 }
 

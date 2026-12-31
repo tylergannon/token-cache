@@ -330,7 +330,7 @@ fi`, shellQuote(r.Path), start, end)
 	if res.Code != 0 {
 		return shown{}, fmt.Errorf("could not read %s (exit %d): %s", r.Path, res.Code, firstLine(res.Stderr))
 	}
-	lines := strings.Split(strings.TrimRight(string(res.Stdout), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(string(res.Stdout), "\n"), "\n")
 	if len(lines) < 2 {
 		return shown{}, errors.New("incomplete result while reading the path")
 	}
