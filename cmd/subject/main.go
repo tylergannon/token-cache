@@ -270,7 +270,7 @@ func listAll(reg *registry) (any, error) {
 	if len(reg.Libraries) == 0 {
 		return emptyView(), nil
 	}
-	v := listView{Next: nx("subject NAME  # open a library's map", "subject NAME search WORDS...", "subject use NAME  # associate with this project")}
+	v := listView{Next: nx("subject NAME  # open a library's map and search options", "subject use NAME  # associate with this project")}
 	for _, s := range summarizeAll(reg.Libraries) {
 		v.Libraries = append(v.Libraries, row(s))
 	}
@@ -329,11 +329,16 @@ func home(reg *registry) (any, error) {
 	}
 	if proj == nil || len(proj.Libraries) == 0 {
 		v := plainHome{Project: "none associated here; every library below is available"}
-		for _, s := range summarizeAll(reg.Libraries) {
+		summaries := summarizeAll(reg.Libraries)
+		for _, s := range summaries {
 			v.Libraries = append(v.Libraries, row(s))
 		}
 		first := reg.Libraries[0].Name
-		v.Next = nx("subject "+first+"  # open a library's map", "subject "+first+" search WORDS...", "subject use "+first+"  # associate with this project")
+		searchHint := "subject " + first + " search WORDS..."
+		if len(summaries[0].ov.Indexes) > 0 {
+			searchHint = "subject " + first + " search --index INDEX_ROOT WORDS..."
+		}
+		v.Next = nx("subject "+first+"  # open a library's map", searchHint, "subject use "+first+"  # associate with this project")
 		return v, nil
 	}
 	var mine []libraryEntry
@@ -706,7 +711,7 @@ func showView(e libraryEntry, loc location, raw string) (any, error) {
 	if cites := citationsIn(strings.Join(s.Lines, "\n")); len(cites) > 0 {
 		v.Next = append(v.Next, nx("subject "+e.Name+" show "+shellQuote(cites[0])+"  # cited evidence")...)
 	}
-	searchHint := "subject " + e.Name + " search WORDS..."
+	searchHint := "subject " + e.Name + "  # library map and search options"
 	if parts := strings.SplitN(s.Path, "/", 3); len(parts) == 3 {
 		if root := parts[0] + "/" + parts[1]; derivedIndexRE.MatchString(root) {
 			searchHint = "subject " + e.Name + " search --index " + root + " WORDS..."

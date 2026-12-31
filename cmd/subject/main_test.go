@@ -164,6 +164,7 @@ func TestDerivedIndexesJourney(t *testing.T) {
 	writeFixture(t, lib, "indexes/43d4d/web/versions/guide.txt", "decoy\nwrong index-relative line\n")
 	assertCLI(t, tmp, 0, "added: harness", "add", "harness", lib)
 	assertCLI(t, tmp, 0, "harness", "list")
+	assertCLI(t, tmp, 0, "search --index INDEX_ROOT")
 	assertCLI(t, tmp, 0, "associated", "use", "harness")
 	assertCLI(t, tmp, 0, "indexes[3]", "harness")
 	assertCLI(t, tmp, 0, "indexes/43d4d,", "harness")
@@ -181,6 +182,7 @@ func TestDerivedIndexesJourney(t *testing.T) {
 		t.Fatalf("search escaped the selected index or resolved the citation against it: %s", out)
 	}
 	assertCLI(t, tmp, 0, "original shared corpus line", "harness", "show", "web/versions/guide.txt:L2")
+	assertCLI(t, tmp, 0, "library map and search options", "harness", "show", "web/versions/guide.txt:L2")
 }
 
 func writeFixture(t *testing.T, dir, path, content string) {
