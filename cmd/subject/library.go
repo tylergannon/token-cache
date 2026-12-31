@@ -16,7 +16,15 @@ const (
 	markTopicDir = "@@SUBJECT-TOPIC-DIR "
 	markTopics   = "@@SUBJECT-TOPICS"
 	markHeadOK   = "@@SUBJECT-README "
+	markIndex    = "@@SUBJECT-INDEX "
 )
+
+type indexRoot struct {
+	Root  string `toon:"root"`
+	Title string `toon:"title"`
+}
+
+var derivedIndexRE = regexp.MustCompile(`^indexes/[a-zA-Z0-9_-]+$`)
 
 // overview is what a library says about itself: its index README and topics.
 type overview struct {
@@ -25,6 +33,7 @@ type overview struct {
 	Scope      string
 	TopicDir   string
 	Topics     []string
+	Indexes    []indexRoot
 }
 
 const overviewScript = `if [ -f index/README.md ]; then r=index/README.md; elif [ -f README.md ]; then r=README.md; else r=; fi
@@ -32,7 +41,15 @@ if [ -n "$r" ]; then echo "` + markHeadOK + `$r"; head -c 6000 "$r"; echo; fi
 if [ -d index/topics ]; then t=index/topics; elif [ -d index ]; then t=index; else t=.; fi
 echo "` + markTopicDir + `$t"
 echo "` + markTopics + `"
-ls -1p "$t" | grep -v '^README.md$' | grep -v '^\.' | head -n 201`
+if [ -n "$r" ]; then ls -1p "$t" | grep -v '^README.md$' | grep -v '^\.' | head -n 201; fi
+if [ -d indexes ] && [ ! -L indexes ]; then
+  for d in indexes/*; do
+    case "${d#indexes/}" in ''|*[!a-zA-Z0-9_-]*) continue;; esac
+    [ ! -L "$d" ] && [ -f "$d/README.md" ] && [ ! -L "$d/README.md" ] || continue
+    title=$(head -c 6000 "$d/README.md" | awk '/^#[[:space:]]/{sub(/^#[[:space:]]+/, ""); print; exit}')
+    printf '` + markIndex + `%s\t%s\n' "$d" "$title"
+  done
+fi`
 
 func readOverview(l location) (overview, error) {
 	res, err := l.run(overviewScript)
@@ -56,16 +73,32 @@ func readOverview(l location) (overview, error) {
 			ov.TopicDir, section = strings.TrimPrefix(line, markTopicDir), ""
 		case line == markTopics:
 			section = "topics"
+		case strings.HasPrefix(line, markIndex):
+			root, title, _ := strings.Cut(strings.TrimPrefix(line, markIndex), "\t")
+			if derivedIndexRE.MatchString(root) {
+				ov.Indexes = append(ov.Indexes, indexRoot{Root: root, Title: clip(title, 160)})
+			}
 		case section == "readme":
 			readme = append(readme, line)
 		case section == "topics" && line != "":
 			ov.Topics = append(ov.Topics, line)
 		}
 	}
-	if ov.ReadmePath == "" {
-		return ov, errors.New("no index/README.md or README.md found; this does not look like a subject library")
+	if err := sc.Err(); err != nil {
+		return ov, fmt.Errorf("could not read the library map: %w", err)
+	}
+	if ov.ReadmePath == "" && len(ov.Indexes) == 0 {
+		return ov, errors.New("no index/README.md, README.md, or indexes/NAME/README.md found")
 	}
 	ov.Title, ov.Scope = summarize(readme)
+	if len(ov.Indexes) > 0 {
+		if ov.ReadmePath == "index/README.md" {
+			ov.Indexes = append([]indexRoot{{Root: "index", Title: ov.Title}}, ov.Indexes...)
+		}
+		if ov.Title == "" {
+			ov.Title = fmt.Sprintf("%d selectable indexes", len(ov.Indexes))
+		}
+	}
 	return ov, nil
 }
 
@@ -113,14 +146,27 @@ type hit struct {
 	Citations []string
 }
 
-var citationRE = regexp.MustCompile("`([^`\\s]+\\.[A-Za-z0-9]+):L?(\\d+)(?:-L?(\\d+))?`")
+var citationRE = regexp.MustCompile("`[^`\\s]+\\.[A-Za-z0-9]+:L?[0-9]+(?:-L?[0-9]+)?`|[-A-Za-z0-9_./$]+\\.[A-Za-z0-9]+:L[0-9]+(?:-L?[0-9]+)?")
 
 func citationsIn(text string) []string {
 	var out []string
-	for _, m := range citationRE.FindAllStringSubmatch(text, -1) {
-		c := m[1] + ":" + m[2]
-		if m[3] != "" {
-			c += "-" + m[3]
+	for _, m := range citationRE.FindAllStringIndex(text, -1) {
+		raw := text[m[0]:m[1]]
+		if !strings.HasPrefix(raw, "`") {
+			if m[0] > 0 && !strings.ContainsRune(" \t\r\n([{<\"'", rune(text[m[0]-1])) {
+				continue
+			}
+			if m[1] < len(text) && !strings.ContainsRune(" \t\r\n.,;!?)]}>\"'", rune(text[m[1]])) {
+				continue
+			}
+		}
+		r, err := parseRef(strings.Trim(raw, "`"))
+		if err != nil || r.Start == 0 || strings.Contains(r.Path, ":") {
+			continue
+		}
+		c := r.Path + ":" + strconv.Itoa(r.Start)
+		if r.End != r.Start {
+			c += "-" + strconv.Itoa(r.End)
 		}
 		out = append(out, c)
 	}
@@ -132,7 +178,7 @@ const grepCap = 4000
 // search greps the index (scope "index"), the evidence outside the index
 // ("evidence") or both, in place, and ranks lines by how many query terms
 // they contain.
-func search(l location, terms []string, scope string) ([]hit, bool, error) {
+func search(l location, terms []string, scope, index string) ([]hit, bool, error) {
 	var args []string
 	for _, t := range terms {
 		args = append(args, "-e", shellQuote(t))
@@ -140,10 +186,12 @@ func search(l location, terms []string, scope string) ([]hit, bool, error) {
 	pattern := strings.Join(args, " ")
 	var scripts []string
 	if scope == "index" || scope == "all" {
-		scripts = append(scripts, "if [ -d index ]; then grep -rnIiF --exclude-dir=.?* "+pattern+" -- index; fi")
+		root := shellQuote(index)
+		parent := shellQuote(path.Dir(index))
+		scripts = append(scripts, "if [ -d "+root+" ] && [ ! -L "+root+" ] && [ ! -L "+parent+" ]; then find "+root+` -name '.?*' -prune -o -type f -exec grep -nIiFH `+pattern+" -- {} +; fi")
 	}
 	if scope == "evidence" || scope == "all" {
-		scripts = append(scripts, "grep -rnIiF --exclude-dir=.git --exclude-dir=index --exclude-dir=node_modules "+pattern+" -- .")
+		scripts = append(scripts, "grep -rnIiF --exclude-dir=.git --exclude-dir=index --exclude-dir=indexes --exclude-dir=node_modules "+pattern+" -- .")
 	}
 	script := "{ " + strings.Join(scripts, "; ") + "; } | head -n " + strconv.Itoa(grepCap+1)
 	res, err := l.run(script)
@@ -205,6 +253,9 @@ func parseRef(s string) (ref, error) {
 		a, b, hasRange := strings.Cut(lines, "-")
 		start, err := strconv.Atoi(a)
 		if err == nil {
+			if start < 1 {
+				return ref{}, fmt.Errorf("line numbers in %q start at 1", s)
+			}
 			r.Path, r.Start, r.End = s[:i], start, start
 			if hasRange {
 				end, err := strconv.Atoi(strings.TrimPrefix(b, "L"))
@@ -227,6 +278,7 @@ const maxShowLines = 120
 
 type shown struct {
 	Kind    string // file or directory
+	Path    string
 	Total   int
 	Start   int
 	End     int
@@ -235,7 +287,6 @@ type shown struct {
 }
 
 func show(l location, r ref) (shown, error) {
-	p := shellQuote(r.Path)
 	start, end := r.Start, r.End
 	if start == 0 {
 		start, end = 1, maxShowLines
@@ -243,7 +294,29 @@ func show(l location, r ref) (shown, error) {
 	if end-start+1 > maxShowLines {
 		end = start + maxShowLines - 1
 	}
-	script := fmt.Sprintf(`if [ -d %[1]s ]; then echo dir; ls -1p %[1]s | head -n 300; elif [ -f %[1]s ]; then echo file; wc -l < %[1]s; sed -n '%[2]d,%[3]dp' %[1]s; else echo missing; exit 3; fi`, p, start, end)
+	// Prefer the path as cited. The Rex index can omit the library/ prefix
+	// from corpus paths. Resolve either spelling inside the same root.
+	script := fmt.Sprintf(`p=%s
+root=$(pwd -P) || exit 2
+check_path() {
+  parent=.
+  case "$1" in */*) parent="./${1%%/*}";; esac
+  dir=$(cd -P "$parent" 2>/dev/null && pwd -P) || return 1
+  case "$dir" in "$root"|"${root%%/}"/*) ;; *) exit 4;; esac
+  if [ -L "./$1" ]; then exit 4; fi
+}
+check_path "$p"
+if [ ! -e "./$p" ]; then
+  case "$p" in library|library/*) ;; *) p="library/$p"; check_path "$p";; esac
+fi
+printf '%%s\n' "$p"
+if [ -d "./$p" ]; then
+  echo dir; ls -1p "./$p" | head -n 300
+elif [ -f "./$p" ]; then
+  echo file; wc -l < "./$p" && sed -n '%d,%dp' "./$p"
+else
+  exit 3
+fi`, shellQuote(r.Path), start, end)
 	res, err := l.run(script)
 	if err != nil {
 		return shown{}, err
@@ -251,20 +324,26 @@ func show(l location, r ref) (shown, error) {
 	if res.Code == 3 {
 		return shown{}, fmt.Errorf("%s does not exist in this library", r.Path)
 	}
+	if res.Code == 4 {
+		return shown{}, fmt.Errorf("%s uses a symbolic link outside the library or in the final path component", r.Path)
+	}
 	if res.Code != 0 {
 		return shown{}, fmt.Errorf("could not read %s (exit %d): %s", r.Path, res.Code, firstLine(res.Stderr))
 	}
 	lines := strings.Split(strings.TrimRight(string(res.Stdout), "\n"), "\n")
-	out := shown{Kind: lines[0]}
+	if len(lines) < 2 {
+		return shown{}, errors.New("incomplete result while reading the path")
+	}
+	out := shown{Path: lines[0], Kind: lines[1]}
 	if out.Kind == "dir" {
-		out.Lines = lines[1:]
+		out.Lines = lines[2:]
 		return out, nil
 	}
-	if len(lines) < 2 {
+	if out.Kind != "file" || len(lines) < 3 {
 		return shown{}, errors.New("incomplete result while reading the file")
 	}
-	out.Total, _ = strconv.Atoi(strings.TrimSpace(lines[1]))
-	out.Lines = lines[2:]
+	out.Total, _ = strconv.Atoi(strings.TrimSpace(lines[2]))
+	out.Lines = lines[3:]
 	if len(out.Lines) == 1 && out.Lines[0] == "" && out.Total == 0 {
 		out.Lines = nil
 	}

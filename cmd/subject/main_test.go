@@ -28,8 +28,8 @@ func TestParseRef(t *testing.T) {
 }
 
 func TestCitations(t *testing.T) {
-	got := citationsIn("see (`repos/x/recovery.go:L8-L22`) and `a.md:3`; not `plain`")
-	if strings.Join(got, " ") != "repos/x/recovery.go:8-22 a.md:3" {
+	got := citationsIn("see (`repos/x/recovery.go:L8-L22`) and `a.md:3`; also web/note.txt:L12. Not `plain`, /abs/path.txt:L1, ../outside.txt:L2, https://example.com/file.txt:L12, or bad.txt:L2-L1.")
+	if strings.Join(got, " ") != "repos/x/recovery.go:8-22 a.md:3 web/note.txt:12" {
 		t.Fatalf("citations = %v", got)
 	}
 }
@@ -119,4 +119,76 @@ func TestJourney(t *testing.T) {
 	if out, code := runCLI(t, projA, "one", "search", "--nope", "x"); code != 2 || !strings.Contains(out, "unknown option --nope") {
 		t.Fatalf("unknown option: %d %s", code, out)
 	}
+}
+
+func TestNativeCitationJourney(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SUBJECT_HOME", filepath.Join(tmp, "home"))
+	lib := makeLibrary(t, tmp, "rex")
+	rel := "web/versions/2026-12-31/rex--docs--reference--cli--sha-ae0f77a26640.txt"
+	writeFixture(t, lib, "library/"+rel, strings.Repeat("earlier line\n", 3317)+"[AREA]\nPrint the skill that Rex gives agents.\n"+strings.Repeat("another line\n", 10))
+	writeFixture(t, lib, "index/topics/interface-reference.md", "Agent skill context: "+rel+":L3318-L3328.\n")
+	assertCLI(t, tmp, 0, "added: rex", "add", "rex", lib)
+	assertCLI(t, tmp, 0, rel+":3318-3328", "rex", "search", "Agent skill context")
+	assertCLI(t, tmp, 0, "Print the skill that Rex gives agents.", "rex", "search", "Agent skill context")
+	assertCLI(t, tmp, 0, rel+":3318-3328", "rex", "show", "index/topics/interface-reference.md")
+	assertCLI(t, tmp, 0, "path: library/"+rel, "rex", "show", rel+":L3318-L3328")
+	writeFixture(t, lib, rel, "root source takes precedence\n")
+	assertCLI(t, tmp, 0, "root source takes precedence", "rex", "show", rel+":L1")
+
+	writeFixture(t, tmp, "outside/secret.txt", "outside sentinel\n")
+	must(t, os.Symlink(filepath.Join(tmp, "outside"), filepath.Join(lib, "library", "outside")))
+	must(t, os.Symlink(filepath.Join(tmp, "outside", "secret.txt"), filepath.Join(lib, "library", "linked.txt")))
+	for _, ref := range []string{"outside/secret.txt:L1", "library/linked.txt:L1"} {
+		assertCLI(t, tmp, 1, "outside the library", "rex", "show", ref)
+	}
+	assertCLI(t, tmp, 2, "outside the library", "rex", "show", "../outside/secret.txt:L1")
+}
+
+func TestDerivedIndexesJourney(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SUBJECT_HOME", filepath.Join(tmp, "home"))
+	lib := filepath.Join(tmp, "agent-harness")
+	writeFixture(t, lib, "indexes/069030/README.md", "# Application evidence index\n")
+	writeFixture(t, lib, "indexes/43d4d/README.md", "# Semantic index: Zig JSON and supporting prior art\n")
+	writeFixture(t, lib, "indexes/d07/README.md", "# Semantic index\n")
+	writeFixture(t, lib, "indexes/069030/topics/checkout.md", "checkout discriminator in a different index\n")
+	writeFixture(t, lib, "indexes/d07/topics/swarm.md", "swarm discriminator in a different index\n")
+	writeFixture(t, lib, "indexes/43d4d/topics/json.md", "JSON discriminator: web/versions/guide.txt:L2.\n")
+	writeFixture(t, lib, "web/versions/guide.txt", "JSON guide\noriginal shared corpus line\n")
+	writeFixture(t, lib, "indexes/43d4d/web/versions/guide.txt", "decoy\nwrong index-relative line\n")
+	assertCLI(t, tmp, 0, "added: harness", "add", "harness", lib)
+	assertCLI(t, tmp, 0, "harness", "list")
+	assertCLI(t, tmp, 0, "associated", "use", "harness")
+	assertCLI(t, tmp, 0, "indexes[3]", "harness")
+	assertCLI(t, tmp, 0, "indexes/43d4d,", "harness")
+	assertCLI(t, tmp, 0, "search --index INDEX_ROOT")
+	for _, root := range []string{"indexes/069030", "indexes/43d4d", "indexes/d07"} {
+		assertCLI(t, tmp, 0, root, "harness")
+	}
+	assertCLI(t, tmp, 0, "Zig JSON and supporting prior art", "harness")
+	assertCLI(t, tmp, 2, "choose an index", "harness", "search", "discriminator")
+	assertCLI(t, tmp, 2, "unknown index", "harness", "search", "--index", "indexes/../web", "discriminator")
+	assertCLI(t, tmp, 0, "original shared corpus line", "harness", "search", "--index", "indexes/43d4d", "discriminator")
+	out := assertCLI(t, tmp, 0, "indexes/43d4d/topics/json.md:1", "harness", "search", "--index", "indexes/43d4d", "discriminator")
+	if strings.Contains(out, "different index") || strings.Contains(out, "wrong index-relative line") {
+		t.Fatalf("search escaped the selected index or resolved the citation against it: %s", out)
+	}
+	assertCLI(t, tmp, 0, "original shared corpus line", "harness", "show", "web/versions/guide.txt:L2")
+}
+
+func writeFixture(t *testing.T, dir, path, content string) {
+	t.Helper()
+	target := filepath.Join(dir, path)
+	must(t, os.MkdirAll(filepath.Dir(target), 0o755))
+	must(t, os.WriteFile(target, []byte(content), 0o644))
+}
+
+func assertCLI(t *testing.T, dir string, wantCode int, wantText string, args ...string) string {
+	t.Helper()
+	out, code := runCLI(t, dir, args...)
+	if code != wantCode || !strings.Contains(out, wantText) {
+		t.Fatalf("subject %v: exit %d, want %d and %q in output:\n%s", args, code, wantCode, wantText, out)
+	}
+	return out
 }

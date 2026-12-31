@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,7 +69,7 @@ usage:
   subject                         libraries for this project (or all), topics and next actions
   subject list                    every library in your collection
   subject NAME                    a library's map: scope, topics, index
-  subject NAME search WORDS...    search the library's index in place [--in index|evidence|all] [--limit N]
+  subject NAME search WORDS...    search in place [--index INDEX_ROOT] [--in index|evidence|all] [--limit N]
   subject NAME show PATH[:L1-L2]  read original evidence by library-relative path or citation
   subject add NAME LOCATION       register an existing library folder (absolute path or rex://HOST/abs/path)
   subject use NAME                associate a library with this project (writes .subjective.json)
@@ -180,7 +181,7 @@ func dispatch(args []string) (any, error) {
 	}
 	switch rest[0] {
 	case "search":
-		vals, pos, err := flags(rest[1:], map[string]bool{"in": true, "limit": true})
+		vals, pos, err := flags(rest[1:], map[string]bool{"in": true, "limit": true, "index": true})
 		if err != nil {
 			return nil, err
 		}
@@ -284,18 +285,19 @@ type emptyHome struct {
 
 func emptyView() emptyHome {
 	return emptyHome{
-		Note: "your subject collection is empty; register an existing library folder (one with index/README.md or README.md)",
+		Note: "your subject collection is empty; register an existing library folder with a README or named indexes",
 		Next: nx("subject add NAME /absolute/path/to/library", "subject add NAME rex://HOST/absolute/path/to/library  # a library on another machine"),
 	}
 }
 
 type projectLibrary struct {
-	Name   string   `toon:"name"`
-	Where  string   `toon:"where"`
-	Title  string   `toon:"title"`
-	Topics []string `toon:"topics"`
-	More   int      `toon:"more_topics,omitempty"`
-	Error  string   `toon:"error,omitempty"`
+	Name    string      `toon:"name"`
+	Where   string      `toon:"where"`
+	Title   string      `toon:"title"`
+	Topics  []string    `toon:"topics"`
+	More    int         `toon:"more_topics,omitempty"`
+	Error   string      `toon:"error,omitempty"`
+	Indexes []indexRoot `toon:"indexes,omitempty"`
 }
 
 type projectHome struct {
@@ -351,6 +353,7 @@ func home(reg *registry) (any, error) {
 			pl.Error = clip(s.err.Error(), 200)
 		} else {
 			pl.Title = clip(s.ov.Title, 100)
+			pl.Indexes = s.ov.Indexes
 			pl.Topics = s.ov.Topics
 			if len(pl.Topics) > topicPreview {
 				pl.More = len(pl.Topics) - topicPreview
@@ -369,7 +372,11 @@ func home(reg *registry) (any, error) {
 	v.Other = fmt.Sprintf("%d more in your collection (subject list)", others)
 	if len(mine) > 0 {
 		n := mine[0].Name
-		v.Next = nx("subject "+n+"  # full map and index", "subject "+n+" search WORDS...", "subject "+n+" show PATH[:LINES]  # original evidence")
+		searchHint := "subject " + n + " search WORDS..."
+		if len(v.Associated[0].Indexes) > 0 {
+			searchHint = "subject " + n + " search --index INDEX_ROOT WORDS..."
+		}
+		v.Next = nx("subject "+n+"  # full map and index", searchHint, "subject "+n+" show PATH[:LINES]  # original evidence")
 	}
 	v.Next = append(v.Next, nx("subject list  # every library", "subject use NAME | subject unuse NAME")...)
 	return v, nil
@@ -455,16 +462,17 @@ func associate(reg *registry, use bool, name string) (any, error) {
 }
 
 type mapView struct {
-	Library    string   `toon:"library"`
-	Location   string   `toon:"location"`
-	Title      string   `toon:"title"`
-	Scope      string   `toon:"scope"`
-	Index      string   `toon:"index"`
-	TopicDir   string   `toon:"topic_dir"`
-	Topics     []string `toon:"topics"`
-	Truncation string   `toon:"truncation,omitempty"`
-	Project    string   `toon:"this_project"`
-	Next       []step   `toon:"next"`
+	Library    string      `toon:"library"`
+	Location   string      `toon:"location"`
+	Title      string      `toon:"title"`
+	Scope      string      `toon:"scope"`
+	Index      string      `toon:"index,omitempty"`
+	Indexes    []indexRoot `toon:"indexes,omitempty"`
+	TopicDir   string      `toon:"topic_dir,omitempty"`
+	Topics     []string    `toon:"topics"`
+	Truncation string      `toon:"truncation,omitempty"`
+	Project    string      `toon:"this_project"`
+	Next       []step      `toon:"next"`
 }
 
 func libraryMap(e libraryEntry, loc location) (any, error) {
@@ -485,6 +493,15 @@ func libraryMap(e libraryEntry, loc location) (any, error) {
 		if p, _ := findProject(cwd); p != nil && p.has(e.Name) {
 			v.Project = "associated via " + p.Root + "/" + projectFile
 		}
+	}
+	if len(ov.Indexes) > 0 {
+		v.Indexes = ov.Indexes
+		if ov.ReadmePath == "" {
+			v.TopicDir = ""
+		}
+		v.Next = nx("subject "+e.Name+" show INDEX_ROOT/README.md  # open an index from the list",
+			"subject "+e.Name+" search --index INDEX_ROOT WORDS...  # search the selected index")
+		return v, nil
 	}
 	first := ov.TopicDir
 	if len(ov.Topics) > 0 {
@@ -520,6 +537,7 @@ type searchResult struct {
 	Library  string        `toon:"library"`
 	Query    string        `toon:"query"`
 	In       string        `toon:"in"`
+	Index    string        `toon:"index,omitempty"`
 	Matches  string        `toon:"matches"`
 	Results  []resultRow   `toon:"results"`
 	Evidence *evidenceView `toon:"top_evidence,omitempty"`
@@ -553,11 +571,44 @@ func searchView(e libraryEntry, loc location, words []string, vals map[string]st
 	if len(terms) == 0 {
 		return nil, usageErr("search needs at least one word of two or more characters", "subject "+e.Name+" search recovery ownership")
 	}
-	hits, truncated, err := search(loc, terms, scope)
+	index, hasIndex := vals["index"]
+	if hasIndex && scope == "evidence" {
+		return nil, usageErr("--index applies to index or all searches", "subject "+e.Name+"  # list the index roots")
+	}
+	if scope != "evidence" {
+		ov, err := readOverview(loc)
+		if err != nil {
+			return nil, failErr(e.Name+": "+err.Error(), "subject "+e.Name)
+		}
+		roots := []string{"index"}
+		if len(ov.Indexes) > 0 {
+			roots = nil
+			for _, choice := range ov.Indexes {
+				roots = append(roots, choice.Root)
+			}
+		}
+		if hasIndex || len(ov.Indexes) > 0 {
+			message := fmt.Sprintf("unknown index %q", index)
+			if !hasIndex {
+				message = "choose an index with --index"
+			}
+			if !slices.Contains(roots, index) {
+				return nil, usageErr(message+": "+strings.Join(roots, ", "),
+					"subject "+e.Name+"  # list the index roots and titles",
+					"subject "+e.Name+" search --index INDEX_ROOT WORDS...")
+			}
+		} else {
+			index = "index"
+		}
+	}
+	hits, truncated, err := search(loc, terms, scope, index)
 	if err != nil {
 		return nil, failErr(e.Name+": "+err.Error(), "subject "+e.Name)
 	}
 	v := searchResult{Library: e.Name, Query: strings.Join(terms, " "), In: scope, Results: []resultRow{}}
+	if hasIndex {
+		v.Index = index
+	}
 	total := strconv.Itoa(len(hits))
 	if truncated {
 		total = "more than " + total + " (scan stopped; narrow the words)"
@@ -571,7 +622,7 @@ func searchView(e libraryEntry, loc location, words []string, vals map[string]st
 		v.Results = append(v.Results, resultRow{Ref: fmt.Sprintf("%s:%d", h.File, h.Line), Terms: h.Score, Text: clip(h.Text, 280), Cites: strings.Join(h.Citations, " ")})
 	}
 	if len(hits) == 0 {
-		v.Next = nx("subject "+e.Name+" search --in all "+strings.Join(terms, " ")+"  # include source files", "subject "+e.Name+"  # topics, to pick other words")
+		v.Next = nx("subject "+e.Name+" search --in evidence "+strings.Join(terms, " ")+"  # search source files directly", "subject "+e.Name+"  # topics, to pick other words")
 		if scope == "all" {
 			v.Next = nx("subject "+e.Name+"  # topics, to pick other words", "subject list  # other libraries")
 		}
@@ -607,7 +658,7 @@ func searchView(e libraryEntry, loc location, words []string, vals map[string]st
 	top := v.Results[0]
 	v.Next = nx("subject " + e.Name + " show " + top.Ref + "  # read around the top result")
 	if top.Cites != "" {
-		v.Next = append(v.Next, nx("subject "+e.Name+" show "+strings.Fields(top.Cites)[0]+"  # original evidence")...)
+		v.Next = append(v.Next, nx("subject "+e.Name+" show "+shellQuote(strings.Fields(top.Cites)[0])+"  # original evidence")...)
 	}
 	if scope == "index" {
 		v.Next = append(v.Next, nx("subject "+e.Name+" search --in evidence "+strings.Join(terms, " ")+"  # search source files directly")...)
@@ -633,11 +684,11 @@ func showView(e libraryEntry, loc location, raw string) (any, error) {
 	if err != nil {
 		return nil, failErr(e.Name+": "+err.Error(), "subject "+e.Name+" show "+parentOf(r.Path), "subject "+e.Name+" search WORDS...")
 	}
-	v := showResult{Library: e.Name, Path: r.Path}
+	v := showResult{Library: e.Name, Path: s.Path}
 	if s.Kind == "dir" {
 		v.Lines = fmt.Sprintf("directory with %d entries", len(s.Lines))
 		v.Entries = s.Lines
-		v.Next = nx("subject " + e.Name + " show " + strings.TrimPrefix(r.Path+"/ENTRY", "./"))
+		v.Next = nx("subject " + e.Name + " show " + strings.TrimPrefix(s.Path+"/ENTRY", "./"))
 		return v, nil
 	}
 	for i, line := range s.Lines {
@@ -649,10 +700,11 @@ func showView(e libraryEntry, loc location, raw string) (any, error) {
 		v.Lines = fmt.Sprintf("%d-%d of %d", s.Start, s.End, s.Total)
 	}
 	if s.End < s.Total {
-		v.Next = append(v.Next, nx(fmt.Sprintf("subject %s show %s:%d-%d  # continue", e.Name, r.Path, s.End+1, min(s.End+maxShowLines, s.Total)))...)
+		next := fmt.Sprintf("%s:%d-%d", s.Path, s.End+1, min(s.End+maxShowLines, s.Total))
+		v.Next = append(v.Next, nx("subject "+e.Name+" show "+shellQuote(next)+"  # continue")...)
 	}
 	if cites := citationsIn(strings.Join(s.Lines, "\n")); len(cites) > 0 {
-		v.Next = append(v.Next, nx("subject "+e.Name+" show "+cites[0]+"  # cited evidence")...)
+		v.Next = append(v.Next, nx("subject "+e.Name+" show "+shellQuote(cites[0])+"  # cited evidence")...)
 	}
 	v.Next = append(v.Next, nx("subject "+e.Name+" search WORDS...")...)
 	return v, nil

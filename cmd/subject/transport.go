@@ -130,7 +130,9 @@ func rexRun(l location, script string) (execResult, error) {
 	id := randomID()
 	remoteTmp := "/tmp/subject-" + id
 	q := shellQuote(remoteTmp)
-	wrapped := fmt.Sprintf("umask 077; mkdir -p %s || exit 90; if cd %s; then { %s ; } >%s/out 2>%s/err; echo $? >%s/rc; else echo 'library directory is not available' >%s/err; echo 66 >%s/rc; : >%s/out; fi",
+	// Keep the script's exit (including explicit exit commands) inside the
+	// subshell so Rex can return the captured status and diagnostics.
+	wrapped := fmt.Sprintf("umask 077; mkdir -p %s || exit 90; if cd %s; then ( %s ) >%s/out 2>%s/err; echo $? >%s/rc; else echo 'library directory is not available' >%s/err; echo 66 >%s/rc; : >%s/out; fi",
 		q, shellQuote(l.Dir), script, q, q, q, q, q, q)
 	base := []string{"--autostart=false"}
 	if l.Host != "" {
