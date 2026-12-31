@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,4 +200,76 @@ func assertCLI(t *testing.T, dir string, wantCode int, wantText string, args ...
 		t.Fatalf("subject %v: exit %d, want %d and %q in output:\n%s", args, code, wantCode, wantText, out)
 	}
 	return out
+}
+
+func TestDerivedIndexRoutesOnProjectHome(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SUBJECT_HOME", filepath.Join(tmp, "home"))
+	rex := makeLibrary(t, tmp, "rex")
+	harness := filepath.Join(tmp, "harness")
+	app := "indexes/069030"
+	zig := "indexes/43d4d"
+	writeFixture(t, harness, app+"/README.md", "# Application evidence index\n\n"+
+		"- [Build schema-specialized JSON decoding in Zig](routes/json/README.md): topic.\n"+
+		"- [Design a coding swarm](routes/swarm/README.md).\n"+
+		"- [Coordinate a shared checkout](routes/checkout/README.md): topic.\n"+
+		"- [Duplicate link](routes/checkout/README.md).\n"+
+		"- [Missing destination](routes/missing/README.md).\n"+
+		"- [External destination](https://example.invalid/routes/elsewhere/README.md).\n"+
+		"- [Escaping destination](routes/../outside/README.md).\n"+
+		"- [Symlinked destination](routes/linked/README.md).\n"+
+		"- [Source registers](registers/README.md).\n")
+	for _, route := range []string{"json", "swarm", "checkout"} {
+		writeFixture(t, harness, app+"/routes/"+route+"/README.md", "# "+route+"\n\nOriginal "+route+" notes.\n")
+	}
+	writeFixture(t, harness, app+"/outside/README.md", "# Outside the routes\n")
+	must(t, os.Symlink(filepath.Join(harness, app, "outside"), filepath.Join(harness, app, "routes", "linked")))
+	writeFixture(t, harness, zig+"/README.md", "# Separate Zig index\n\nStart with [Design a coding swarm](routes/swarm/README.md).\n")
+	writeFixture(t, harness, zig+"/routes/swarm/README.md", "# Another swarm route\n")
+	assertCLI(t, tmp, 0, "added: rex", "add", "rex", rex)
+	assertCLI(t, tmp, 0, "added: harness", "add", "harness", harness)
+	assertCLI(t, tmp, 0, "associated", "use", "rex")
+	assertCLI(t, tmp, 0, "associated", "use", "harness")
+	out := assertCLI(t, tmp, 0, "Coordinate a shared checkout")
+	for _, expected := range []string{
+		"name: rex", "alpha/", "name: harness",
+		"Application evidence index", "Build schema-specialized JSON decoding in Zig", "Design a coding swarm",
+		app + "/routes/checkout/README.md", app + "/routes/swarm/README.md", zig + "/routes/swarm/README.md",
+		"subject rex search WORDS...", "subject harness show TOPIC_PATH", "subject harness search --index INDEX_ROOT",
+	} {
+		if !strings.Contains(out, expected) {
+			t.Errorf("project home missing %q:\n%s", expected, out)
+		}
+	}
+	for _, skipped := range []string{"Duplicate link", "Missing destination", "External destination", "Escaping destination", "Symlinked destination", "Source registers"} {
+		if strings.Contains(out, skipped) {
+			t.Errorf("project home exposed %q as a topic:\n%s", skipped, out)
+		}
+	}
+	assertCLI(t, tmp, 0, "Original checkout notes.", "harness", "show", app+"/routes/checkout/README.md")
+	assertCLI(t, tmp, 2, "choose an index", "harness", "search", "checkout")
+}
+
+func TestDerivedRoutePreviewLimits(t *testing.T) {
+	lib := t.TempDir()
+	root := "indexes/long"
+	var readme strings.Builder
+	readme.WriteString("# Larger index\n\n")
+	for i := 1; i <= 10; i++ {
+		route := fmt.Sprintf("routes/topic-%d/README.md", i)
+		fmt.Fprintf(&readme, "- [Topic %d](%s)\n", i, route)
+		writeFixture(t, lib, root+"/"+route, "# Topic\n")
+	}
+	readme.WriteString(strings.Repeat("filler text\n", 600) + "- [Beyond preview](routes/last/README.md)\n")
+	writeFixture(t, lib, root+"/README.md", readme.String())
+	writeFixture(t, lib, root+"/routes/last/README.md", "# Beyond preview\n")
+	ov, err := readOverview(location{Dir: lib}, true)
+	if err != nil || len(ov.Indexes) != 1 {
+		t.Fatalf("overview: %+v, %v", ov, err)
+	}
+	idx := ov.Indexes[0]
+	if len(idx.Topics) != topicPreview || idx.Topics[topicPreview-1].Name != "Topic 8" ||
+		!strings.Contains(idx.TopicsNote, "first 6000 bytes") || !strings.Contains(idx.TopicsNote, "8 of 10 routes found") {
+		t.Fatalf("bounded route preview: %+v", idx)
+	}
 }

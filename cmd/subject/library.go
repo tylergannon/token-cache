@@ -13,18 +13,28 @@ import (
 )
 
 const (
-	markTopicDir = "@@SUBJECT-TOPIC-DIR "
-	markTopics   = "@@SUBJECT-TOPICS"
-	markHeadOK   = "@@SUBJECT-README "
-	markIndex    = "@@SUBJECT-INDEX "
+	markTopicDir  = "@@SUBJECT-TOPIC-DIR "
+	markTopics    = "@@SUBJECT-TOPICS"
+	markHeadOK    = "@@SUBJECT-README "
+	markIndex     = "@@SUBJECT-INDEX "
+	markRoute     = "@@SUBJECT-ROUTE "
+	markRouteNote = "@@SUBJECT-ROUTE-NOTE "
 )
 
+type indexTopic struct {
+	Name string `toon:"name"`
+	Path string `toon:"path"`
+}
+
 type indexRoot struct {
-	Root  string `toon:"root"`
-	Title string `toon:"title"`
+	Root       string       `toon:"root"`
+	Title      string       `toon:"title"`
+	Topics     []indexTopic `toon:"topics,omitempty"`
+	TopicsNote string       `toon:"topics_note,omitempty"`
 }
 
 var derivedIndexRE = regexp.MustCompile(`^indexes/[a-zA-Z0-9_-]+$`)
+var routePathRE = regexp.MustCompile(`^routes/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.md$`)
 
 // overview is what a library says about itself: its index README and topics.
 type overview struct {
@@ -46,13 +56,43 @@ if [ -d indexes ] && [ ! -L indexes ]; then
   for d in indexes/*; do
     case "${d#indexes/}" in ''|*[!a-zA-Z0-9_-]*) continue;; esac
     [ ! -L "$d" ] && [ -f "$d/README.md" ] && [ ! -L "$d/README.md" ] || continue
-    title=$(head -c 6000 "$d/README.md" | awk '/^#[[:space:]]/{sub(/^#[[:space:]]+/, ""); print; exit}')
+    if ! preview=$(head -c 6000 "$d/README.md" && printf .); then
+      printf '` + markIndex + `%s\t\n' "$d"
+      printf '` + markRouteNote + `%s\n' 'could not read the index README for topic discovery'
+      continue
+    fi
+    preview=${preview%.}
+    title=$(printf '%s' "$preview" | awk '/^#[[:space:]]/{sub(/^#[[:space:]]+/, ""); print; exit}')
     printf '` + markIndex + `%s\t%s\n' "$d" "$title"
+    [ "$preview_routes" = true ] || continue
+    if [ "$(printf '%s' "$preview" | wc -c)" -ge 6000 ]; then
+      printf '` + markRouteNote + `%s\n' 'route discovery scanned the first 6000 bytes of the index README'
+    fi
+    root=$(cd -P "$d" && pwd -P) || continue
+    printf '%s' "$preview" | awk '{
+      while (match($0, /\[[^][]+\]\((\.\/)?routes\/([a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.md\)/)) {
+        link=substr($0, RSTART+1, RLENGTH-2)
+        $0=substr($0, RSTART+RLENGTH)
+        sep=index(link, "](")
+        route=substr(link, sep+2)
+        sub(/^\.\//, "", route)
+        label=substr(link, 1, sep-1)
+        gsub(/[[:space:]]+/, " ", label)
+        if (!seen[route]++) printf "%s\t%s\n", route, label
+      }
+    }' | while IFS="$(printf '\t')" read -r route label; do
+      target="$d/$route"
+      [ -f "$target" ] && [ ! -L "$target" ] || continue
+      parent=$(cd -P "${target%/*}" 2>/dev/null && pwd -P) || continue
+      case "$parent" in "$root/routes"|"$root/routes/"*)
+        printf '` + markRoute + `%s\t%s\n' "$route" "$label";;
+      esac
+    done
   done
 fi`
 
-func readOverview(l location) (overview, error) {
-	res, err := l.run(overviewScript)
+func readOverview(l location, previewRoutes bool) (overview, error) {
+	res, err := l.run("preview_routes=" + strconv.FormatBool(previewRoutes) + "\n" + overviewScript)
 	if err != nil {
 		return overview{}, err
 	}
@@ -75,9 +115,19 @@ func readOverview(l location) (overview, error) {
 			section = "topics"
 		case strings.HasPrefix(line, markIndex):
 			root, title, _ := strings.Cut(strings.TrimPrefix(line, markIndex), "\t")
+			section = ""
 			if derivedIndexRE.MatchString(root) {
 				ov.Indexes = append(ov.Indexes, indexRoot{Root: root, Title: clip(title, 160)})
+				section = "index"
 			}
+		case section == "index" && strings.HasPrefix(line, markRoute):
+			idx := &ov.Indexes[len(ov.Indexes)-1]
+			route, label, _ := strings.Cut(strings.TrimPrefix(line, markRoute), "\t")
+			if routePathRE.MatchString(route) && strings.TrimSpace(label) != "" {
+				idx.Topics = append(idx.Topics, indexTopic{Name: clip(label, 160), Path: path.Join(idx.Root, route)})
+			}
+		case section == "index" && strings.HasPrefix(line, markRouteNote):
+			ov.Indexes[len(ov.Indexes)-1].TopicsNote = strings.TrimPrefix(line, markRouteNote)
 		case section == "readme":
 			readme = append(readme, line)
 		case section == "topics" && line != "":
@@ -91,6 +141,17 @@ func readOverview(l location) (overview, error) {
 		return ov, errors.New("no index/README.md, README.md, or indexes/NAME/README.md found")
 	}
 	ov.Title, ov.Scope = summarize(readme)
+	for i := range ov.Indexes {
+		idx := &ov.Indexes[i]
+		if len(idx.Topics) > topicPreview {
+			note := fmt.Sprintf("showing %d of %d routes found. Open this index's README for more", topicPreview, len(idx.Topics))
+			if idx.TopicsNote != "" {
+				note = idx.TopicsNote + ". " + note
+			}
+			idx.TopicsNote = note
+			idx.Topics = idx.Topics[:topicPreview]
+		}
+	}
 	if len(ov.Indexes) > 0 {
 		if ov.ReadmePath == "index/README.md" {
 			ov.Indexes = append([]indexRoot{{Root: "index", Title: ov.Title}}, ov.Indexes...)

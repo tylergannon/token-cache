@@ -240,7 +240,7 @@ func summarizeAll(entries []libraryEntry) []summaryResult {
 				out[i].err = err
 				return
 			}
-			out[i].ov, out[i].err = readOverview(loc)
+			out[i].ov, out[i].err = readOverview(loc, true)
 		}(i, e)
 	}
 	wg.Wait()
@@ -256,6 +256,13 @@ func row(s summaryResult) libraryRow {
 		return r
 	}
 	r.Topics = strconv.Itoa(len(s.ov.Topics))
+	if len(s.ov.Indexes) > 0 {
+		count := len(s.ov.Topics)
+		for _, idx := range s.ov.Indexes {
+			count += len(idx.Topics)
+		}
+		r.Topics = fmt.Sprintf("%d in preview", count)
+	}
 	r.Title = clip(s.ov.Title, 100)
 	return r
 }
@@ -294,7 +301,7 @@ type projectLibrary struct {
 	Name    string      `toon:"name"`
 	Where   string      `toon:"where"`
 	Title   string      `toon:"title"`
-	Topics  []string    `toon:"topics"`
+	Topics  []string    `toon:"topics,omitempty"`
 	More    int         `toon:"more_topics,omitempty"`
 	Error   string      `toon:"error,omitempty"`
 	Indexes []indexRoot `toon:"indexes,omitempty"`
@@ -367,6 +374,12 @@ func home(reg *registry) (any, error) {
 			if pl.Topics == nil {
 				pl.Topics = []string{}
 			}
+			if len(pl.Indexes) > 0 {
+				v.Next = append(v.Next, nx("subject "+pl.Name+" show TOPIC_PATH  # open a listed topic path",
+					"subject "+pl.Name+" search --index INDEX_ROOT WORDS...  # search a selected index")...)
+			} else {
+				v.Next = append(v.Next, nx("subject "+pl.Name+"  # full map and index", "subject "+pl.Name+" search WORDS...")...)
+			}
 		}
 		v.Associated = append(v.Associated, pl)
 	}
@@ -375,14 +388,6 @@ func home(reg *registry) (any, error) {
 	}
 	others := len(reg.Libraries) - len(mine)
 	v.Other = fmt.Sprintf("%d more in your collection (subject list)", others)
-	if len(mine) > 0 {
-		n := mine[0].Name
-		searchHint := "subject " + n + " search WORDS..."
-		if len(v.Associated[0].Indexes) > 0 {
-			searchHint = "subject " + n + " search --index INDEX_ROOT WORDS..."
-		}
-		v.Next = nx("subject "+n+"  # full map and index", searchHint, "subject "+n+" show PATH[:LINES]  # original evidence")
-	}
 	v.Next = append(v.Next, nx("subject list  # every library", "subject use NAME | subject unuse NAME")...)
 	return v, nil
 }
@@ -392,7 +397,7 @@ func addLibrary(reg *registry, name, raw string) (any, error) {
 	if err != nil {
 		return nil, usageErr(err.Error())
 	}
-	ov, err := readOverview(loc)
+	ov, err := readOverview(loc, false)
 	if err != nil {
 		return nil, failErr("not registered: "+err.Error(), "subject add "+name+" LOCATION  # check the location, then retry")
 	}
@@ -474,14 +479,14 @@ type mapView struct {
 	Index      string      `toon:"index,omitempty"`
 	Indexes    []indexRoot `toon:"indexes,omitempty"`
 	TopicDir   string      `toon:"topic_dir,omitempty"`
-	Topics     []string    `toon:"topics"`
+	Topics     []string    `toon:"topics,omitempty"`
 	Truncation string      `toon:"truncation,omitempty"`
 	Project    string      `toon:"this_project"`
 	Next       []step      `toon:"next"`
 }
 
 func libraryMap(e libraryEntry, loc location) (any, error) {
-	ov, err := readOverview(loc)
+	ov, err := readOverview(loc, true)
 	if err != nil {
 		return nil, failErr(e.Name+" is unavailable: "+err.Error(), "subject list")
 	}
@@ -504,7 +509,8 @@ func libraryMap(e libraryEntry, loc location) (any, error) {
 		if ov.ReadmePath == "" {
 			v.TopicDir = ""
 		}
-		v.Next = nx("subject "+e.Name+" show INDEX_ROOT/README.md  # open an index from the list",
+		v.Next = nx("subject "+e.Name+" show TOPIC_PATH  # open a listed topic path",
+			"subject "+e.Name+" show INDEX_ROOT/README.md  # open an index from the list",
 			"subject "+e.Name+" search --index INDEX_ROOT WORDS...  # search the selected index")
 		return v, nil
 	}
@@ -581,7 +587,7 @@ func searchView(e libraryEntry, loc location, words []string, vals map[string]st
 		return nil, usageErr("--index applies to index or all searches", "subject "+e.Name+"  # list the index roots")
 	}
 	if scope != "evidence" {
-		ov, err := readOverview(loc)
+		ov, err := readOverview(loc, false)
 		if err != nil {
 			return nil, failErr(e.Name+": "+err.Error(), "subject "+e.Name)
 		}
