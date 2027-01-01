@@ -239,17 +239,25 @@ const grepCap = 4000
 // search greps the index (scope "index"), the evidence outside the index
 // ("evidence") or both, in place, and ranks lines by how many query terms
 // they contain.
-func search(l location, terms []string, scope, index string) ([]hit, bool, error) {
+func search(l location, terms []string, scope, index string, flatIndex bool) ([]hit, bool, error) {
 	var args []string
 	for _, t := range terms {
 		args = append(args, "-e", shellQuote(t))
 	}
 	pattern := strings.Join(args, " ")
 	var scripts []string
-	if scope == "index" || scope == "all" {
+	findMatches := ` -name '.?*' -prune -o -type f -exec grep -nIiFH ` + pattern + " -- {} +"
+	if flatIndex {
+		scripts = append(scripts, `set --
+for file in README.md topics.md; do
+  if [ -f "$file" ]; then set -- "$@" "$file"; fi
+done
+if [ -d topics ]; then set -- "$@" topics; fi
+if [ "$#" -gt 0 ]; then find "$@"`+findMatches+"; fi")
+	} else if scope == "index" || scope == "all" {
 		root := shellQuote(index)
 		parent := shellQuote(path.Dir(index))
-		scripts = append(scripts, "if [ -d "+root+" ] && [ ! -L "+root+" ] && [ ! -L "+parent+" ]; then find "+root+` -name '.?*' -prune -o -type f -exec grep -nIiFH `+pattern+" -- {} +; fi")
+		scripts = append(scripts, "if [ -d "+root+" ] && [ ! -L "+root+" ] && [ ! -L "+parent+" ]; then find "+root+findMatches+"; fi")
 	}
 	if scope == "evidence" || scope == "all" {
 		scripts = append(scripts, "grep -rnIiF --exclude-dir=.git --exclude-dir=index --exclude-dir=indexes --exclude-dir=node_modules "+pattern+" -- .")

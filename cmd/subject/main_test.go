@@ -122,6 +122,35 @@ func TestJourney(t *testing.T) {
 	}
 }
 
+func TestFlatIndexSearchJourney(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SUBJECT_HOME", filepath.Join(tmp, "home"))
+	lib := filepath.Join(tmp, "guide")
+	writeFixture(t, lib, "README.md", "# Guide\n\nFreshness overview\n")
+	writeFixture(t, lib, "topics.md", "Freshness map\n")
+	writeFixture(t, lib, "topics/updates/README.md", "Freshness topic\n")
+	writeFixture(t, lib, "library/source.md", "Freshness source\n")
+	assertCLI(t, tmp, 0, "added: guide", "add", "guide", lib)
+
+	indexRefs := []string{"README.md:3", "topics.md:1", "topics/updates/README.md:1"}
+	for _, opts := range [][]string{nil, {"--in", "index"}, {"--index", "index"}} {
+		args := append([]string{"guide", "search", "Freshness"}, opts...)
+		out := assertCLI(t, tmp, 0, "results[3]{", args...)
+		for _, ref := range indexRefs {
+			if strings.Count(out, "\n  \""+ref+"\",") != 1 {
+				t.Fatalf("subject %v: expected exactly one result for %s:\n%s", args, ref, out)
+			}
+		}
+	}
+	assertCLI(t, tmp, 2, "unknown index", "guide", "search", "--index", ".", "Freshness")
+	out := assertCLI(t, tmp, 0, "results[4]{", "guide", "search", "--in", "all", "Freshness")
+	for _, ref := range append(indexRefs, "library/source.md:1") {
+		if strings.Count(out, "\n  \""+ref+"\",") != 1 {
+			t.Fatalf("all search: expected exactly one result for %s:\n%s", ref, out)
+		}
+	}
+}
+
 func TestNativeCitationJourney(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("SUBJECT_HOME", filepath.Join(tmp, "home"))

@@ -586,6 +586,7 @@ func searchView(e libraryEntry, loc location, words []string, vals map[string]st
 	if hasIndex && scope == "evidence" {
 		return nil, usageErr("--index applies to index or all searches", "subject "+e.Name+"  # list the index roots")
 	}
+	flatIndex := false
 	if scope != "evidence" {
 		ov, err := readOverview(loc, false)
 		if err != nil {
@@ -611,8 +612,9 @@ func searchView(e libraryEntry, loc location, words []string, vals map[string]st
 		} else {
 			index = "index"
 		}
+		flatIndex = scope == "index" && len(ov.Indexes) == 0 && ov.ReadmePath == "README.md" && ov.TopicDir == "."
 	}
-	hits, truncated, err := search(loc, terms, scope, index)
+	hits, truncated, err := search(loc, terms, scope, index, flatIndex)
 	if err != nil {
 		return nil, failErr(e.Name+": "+err.Error(), "subject "+e.Name)
 	}
