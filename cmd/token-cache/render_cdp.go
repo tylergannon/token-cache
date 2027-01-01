@@ -11,7 +11,9 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/net/websocket"
@@ -425,6 +427,38 @@ func (r *cdpRender) capture() (string, error) {
 	if world.Context == 0 {
 		return "", errors.New("LightPanda did not create an evidence extraction context")
 	}
+	tick := time.NewTicker(80 * time.Millisecond)
+	defer tick.Stop()
+	var incomplete incompleteMain
+	for {
+		body, err := r.captureMain(world.Context)
+		if err == nil {
+			return body, nil
+		}
+		if !errors.As(err, &incomplete) {
+			if incomplete != "" && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)) {
+				return "", fmt.Errorf("LightPanda timed out waiting for visible main text: %w", incomplete)
+			}
+			return "", err
+		}
+		// The native settled lifecycle does not cover every application timer.
+		// Fetch remains enabled and paused events are handled on every CDP call.
+		select {
+		case <-tick.C:
+		case <-r.cdp.ctx.Done():
+			if errors.Is(r.cdp.ctx.Err(), context.DeadlineExceeded) {
+				return "", fmt.Errorf("LightPanda timed out waiting for visible main text: %w", incomplete)
+			}
+			return "", r.cdp.ctx.Err()
+		}
+	}
+}
+
+type incompleteMain string
+
+func (err incompleteMain) Error() string { return string(err) }
+
+func (r *cdpRender) captureMain(contextID int) (string, error) {
 	var evaluated struct {
 		Result struct {
 			Value string `json:"value"`
@@ -432,7 +466,7 @@ func (r *cdpRender) capture() (string, error) {
 		Exception json.RawMessage `json:"exceptionDetails"`
 	}
 	if err := r.cdp.call(r.session, "Runtime.evaluate", cdpParams{
-		"expression": extractMainText, "contextId": world.Context, "returnByValue": true,
+		"expression": extractMainText, "contextId": contextID, "returnByValue": true,
 	}, &evaluated); err != nil {
 		return "", err
 	}
@@ -442,9 +476,9 @@ func (r *cdpRender) capture() (string, error) {
 	capture := evaluated.Result.Value
 	switch capture {
 	case "main":
-		return "", errors.New("LightPanda requires exactly one visible main element")
+		return "", incompleteMain("LightPanda requires exactly one visible main element")
 	case "busy":
-		return "", errors.New("LightPanda returned an incomplete main element marked busy")
+		return "", incompleteMain("LightPanda returned an incomplete main element marked busy")
 	case "oversized":
 		return "", errors.New("rendered main text exceeds the 1 MiB limit")
 	}
@@ -453,7 +487,7 @@ func (r *cdpRender) capture() (string, error) {
 		return "", errors.New("LightPanda did not return a bounded UTF-8 text capture")
 	}
 	if !substantiveMainText(body) {
-		return "", errors.New("LightPanda returned no substantive visible main text")
+		return "", incompleteMain("LightPanda returned no substantive visible main text")
 	}
 	return strings.TrimSpace(body), nil
 }

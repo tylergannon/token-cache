@@ -27,10 +27,12 @@ func TestLightPandaControlledRender(t *testing.T) {
 		wantGET  []string
 	}{
 		{"delayed JavaScript", "/page?q=west%2Fcoast", "Rendered field ledger for the harbor.", "", []string{"/robots.txt", "/page?q=west%2Fcoast", "/ledger.js"}},
+		{"incomplete main", "/never-rendered", "", "timed out waiting for visible main text", []string{"/robots.txt", "/never-rendered"}},
 		{"response policy", "/header", "", "X-No-AI", []string{"/robots.txt", "/header"}},
 		{"HTML policy", "/meta", "", "HTML meta robots", []string{"/robots.txt", "/meta"}},
 		{"same-origin redirect", "/redirect", "", "HTTP 302", []string{"/robots.txt", "/redirect"}},
 		{"child rate limit", "/child", "", "HTTP 429", []string{"/robots.txt", "/child", "/limited.css"}},
+		{"delayed child rate limit", "/late-child", "", "HTTP 429", []string{"/robots.txt", "/late-child", "/limited.css"}},
 		{"robots denial", "/denied", "", "robots.txt disallows", []string{"/robots.txt"}},
 		{"off-origin script", "/off-origin", "", "off-origin", []string{"/robots.txt", "/off-origin"}},
 		{"off-origin popup", "/popup", "", "off-origin", []string{"/robots.txt", "/popup"}},
@@ -68,7 +70,16 @@ func TestLightPandaControlledRender(t *testing.T) {
 						const main = document.querySelector("main");
 						main.textContent = "Rendered field ledger for the harbor.";
 						main.removeAttribute("aria-busy");
-					}, 70);`)
+					}, 425);`)
+				case "/never-rendered":
+					fmt.Fprintln(w, `<main>Loading the page</main>`)
+				case "/late-child":
+					fmt.Fprintln(w, `<main>Loading the page</main><script>setTimeout(() => {
+						const link = document.createElement('link');
+						link.rel = 'stylesheet';
+						link.href = '/limited.css';
+						document.head.appendChild(link);
+					}, 300);</script>`)
 				case "/header":
 					w.Header().Set("X-No-AI", "true")
 					fmt.Fprintln(w, witness)
