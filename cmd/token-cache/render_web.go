@@ -11,12 +11,9 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -56,193 +53,201 @@ func substantiveMainText(body string) bool {
 	return false
 }
 
-func renderURL(raw string) (*url.URL, error) {
-	target, err := url.Parse(raw)
-	if err == nil && raw == strings.TrimSpace(raw) && target.Scheme == "http" && target.User == nil && !strings.ContainsAny(raw, "#\\") {
-		ip, ipErr := netip.ParseAddr(target.Hostname())
-		port, portErr := strconv.ParseUint(target.Port(), 10, 16)
-		if ipErr == nil && ip.Is4() && ip.IsLoopback() &&
-			(target.Host == ip.String() || (portErr == nil && port > 0 && target.Host == ip.String()+":"+strconv.FormatUint(port, 10))) {
-			return target, nil
-		}
-	}
-	return nil, errors.New("web sources require an HTTP URL with a numeric IPv4 loopback host and no credentials or fragment")
-}
-
-func sameFixtureOrigin(candidate, target *url.URL) bool {
-	return candidate.Scheme == "http" && candidate.User == nil &&
-		strings.TrimSuffix(candidate.Host, ":80") == strings.TrimSuffix(target.Host, ":80")
+// The loopback allowance is supplied only by package tests.
+type renderPolicy struct {
+	testLoopback bool
 }
 
 func acquireRenderedWeb(raw string) (string, error) {
-	target, err := renderURL(raw)
+	return renderPolicy{}.acquire(raw)
+}
+
+func (policy renderPolicy) acquire(raw string) (string, error) {
+	target, err := parseRenderURL(raw)
 	if err != nil {
 		return "", err
 	}
-	browser, err := findLightPanda()
+	ip, _ := netip.ParseAddr(target.Hostname())
+	if policy.testLoopback {
+		if target.Scheme != "http" || !ip.Is4() || !ip.IsLoopback() {
+			return "", errors.New("test web origin must be IPv4 HTTP loopback")
+		}
+	} else if target.Scheme != "https" ||
+		(ip.IsValid() && !publicRenderIP(ip)) ||
+		(!ip.IsValid() && (!strings.Contains(target.Hostname(), ".") ||
+			strings.HasSuffix(strings.ToLower(target.Hostname()), ".localhost"))) {
+		return "", errors.New("web sources require a public HTTPS URL")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), renderDeadline)
+	defer cancel()
+	browser, err := findLightPanda(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer browser.close()
-	ctx, cancel := context.WithTimeout(context.Background(), renderDeadline)
-	defer cancel()
 
-	fixture := fixtureProxy{
-		ctx: ctx, cancel: cancel, target: target,
-		// A fresh socket per GET prevents transport retries on reused connections.
-		transport: http.Transport{DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 32 << 10},
-	}
-	robots := &url.URL{Scheme: target.Scheme, Host: target.Host, Path: "/robots.txt"}
-	policy, err := fixture.get(robots, robotMaxBytes)
+	rules, err := policy.robots(ctx, target)
 	if err != nil {
 		return "", fmt.Errorf("robots preflight: %w", err)
 	}
-	if mediaType, _, _ := mime.ParseMediaType(policy.headers.Get("Content-Type")); policy.headers.Get("Content-Type") != "" && mediaType != "text/plain" {
-		return "", errors.New("robots preflight: expected a text/plain robots.txt response")
-	}
-	fixture.policy = policy
-	fixture.rules, err = fixtureRobots(string(policy.body))
-	if err != nil {
-		return "", fmt.Errorf("robots preflight: %w", err)
-	}
-	if !fixture.allowed(target) {
+	if !robotsAllow(rules, target) {
 		return "", fmt.Errorf("robots.txt disallows %s", target.RequestURI())
 	}
+	return browser.render(ctx, target, rules, policy)
+}
 
-	fixture.document, err = fixture.get(target, renderMaxBytes)
-	if err != nil {
-		return "", fmt.Errorf("page preflight: %w", err)
-	}
-	if mediaType, _, _ := mime.ParseMediaType(fixture.document.headers.Get("Content-Type")); mediaType != "text/html" {
-		return "", fmt.Errorf("page preflight: unsupported media type %q (expected text/html)", mediaType)
-	}
-	if disposition := fixture.document.headers.Get("Content-Disposition"); disposition != "" {
-		if mode, _, _ := mime.ParseMediaType(disposition); mode != "inline" {
-			return "", errors.New("page preflight: download or unsupported Content-Disposition")
+var renderDNSName = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$`)
+
+func parseRenderURL(raw string) (*url.URL, error) {
+	target, err := url.Parse(raw)
+	if err == nil && (target.Scheme == "https" || target.Scheme == "http") &&
+		target.User == nil && !strings.ContainsAny(raw, "#\\") &&
+		strings.IndexFunc(raw, func(r rune) bool { return r <= ' ' || r >= 0x7f }) == -1 {
+		host, port := target.Hostname(), target.Port()
+		ip, ipErr := netip.ParseAddr(host)
+		hostOnly := host
+		if ipErr == nil && ip.Is6() {
+			hostOnly = "[" + host + "]"
+		}
+		if (ipErr == nil && ip.Zone() == "" || len(host) <= 253 && renderDNSName.MatchString(host)) &&
+			(target.Host == hostOnly || (validRenderPort(port) && target.Host == hostOnly+":"+port)) {
+			return target, nil
 		}
 	}
-
-	// Unix socket pathnames have a short limit.
-	profile, err := os.MkdirTemp("/tmp", "token-cache-render-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(profile)
-	socket := filepath.Join(profile, "fixture.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		return "", err
-	}
-	defer listener.Close()
-	server := &http.Server{
-		Handler: &fixture, ReadHeaderTimeout: time.Second, MaxHeaderBytes: 16 << 10,
-		BaseContext: func(net.Listener) context.Context { return ctx },
-	}
-	defer server.Close()
-	go server.Serve(listener)
-
-	body, err := browser.render(ctx, profile, socket, target)
-	fixture.mu.Lock()
-	defer fixture.mu.Unlock()
-	cancel()
-	if fixture.failure != nil {
-		return "", fixture.failure
-	}
-	if err != nil {
-		return "", err
-	}
-	if !fixture.servedDocument {
-		return "", errors.New("LightPanda did not load the preflighted fixture document")
-	}
-	return body, nil
+	return nil, errors.New("web sources require an absolute HTTP(S) URL without credentials or a fragment")
 }
 
-type fixtureReply struct {
-	headers http.Header
-	body    []byte
+func validRenderPort(port string) bool {
+	value, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && value > 0 && strconv.FormatUint(value, 10) == port
 }
 
-var fixtureResponseHeaders = []string{
-	"Content-Type",
-	"Cross-Origin-Embedder-Policy", "Cross-Origin-Embedder-Policy-Report-Only",
-	"Cross-Origin-Opener-Policy", "Cross-Origin-Opener-Policy-Report-Only",
-	"Cross-Origin-Resource-Policy", "Origin-Agent-Cluster", "Permissions-Policy",
-	"Referrer-Policy", "X-Content-Type-Options", "X-Frame-Options",
+func sameRenderOrigin(a, b *url.URL) bool {
+	defaultPort := ":443"
+	if b.Scheme == "http" {
+		defaultPort = ":80"
+	}
+	return a.Scheme == b.Scheme &&
+		strings.EqualFold(strings.TrimSuffix(a.Host, defaultPort), strings.TrimSuffix(b.Host, defaultPort))
 }
 
-var fixturePolicyHeaders = []string{
+func sameRenderDocument(a, b *url.URL) bool {
+	return sameRenderOrigin(a, b) && a.RequestURI() == b.RequestURI()
+}
+
+// IsGlobalUnicast also returns true for several reserved and local-use ranges.
+var nonPublicRenderNets = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("fec0::/10"),
+}
+
+func publicRenderIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	for _, reserved := range nonPublicRenderNets {
+		if reserved.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+func (policy renderPolicy) dialRobots(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	for _, ip := range ips {
+		if !(publicRenderIP(ip) || policy.testLoopback && ip.Unmap().Is4() && ip.IsLoopback()) {
+			return nil, errors.New("web origin resolved to a private or reserved address")
+		}
+	}
+	dialer := net.Dialer{Timeout: 1500 * time.Millisecond}
+	var dialErr error = errors.New("web origin did not resolve")
+	for _, ip := range ips {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		dialErr = err
+	}
+	return nil, dialErr
+}
+
+func (policy renderPolicy) robots(ctx context.Context, target *url.URL) ([]robotRule, error) {
+	robots := (&url.URL{Scheme: target.Scheme, Host: target.Host, Path: "/robots.txt"}).String()
+	transport := http.Transport{
+		DialContext: policy.dialRobots, DisableKeepAlives: true, DisableCompression: true,
+		MaxResponseHeaderBytes: 32 << 10, ResponseHeaderTimeout: 3 * time.Second,
+		TLSHandshakeTimeout: 1500 * time.Millisecond,
+	}
+	defer transport.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, robots, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", renderUserAgent)
+	// RoundTrip never follows redirects. The transport dials only checked IPs.
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if err := validateRenderResponse(resp.StatusCode, resp.Header); err != nil {
+		return nil, err
+	}
+	if mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mediaType != "text/plain" {
+		return nil, errors.New("expected a text/plain robots.txt response")
+	}
+	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" && !strings.EqualFold(encoding, "identity") {
+		return nil, errors.New("robots.txt returned unsupported content encoding")
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, robotMaxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > robotMaxBytes {
+		return nil, errors.New("robots.txt exceeds the 32 KiB limit")
+	}
+	return parseRenderRobots(string(body))
+}
+
+var renderPolicyHeaders = []string{
 	"Content-Security-Policy", "Content-Security-Policy-Report-Only", "Content-Signal",
 	"Refresh", "Retry-After", "X-Robots-Tag", "X-Content-Signal",
 	"X-No-AI", "X-NoAI", "NoAI", "X-No-Agents", "X-AI-Opt-Out", "X-AI-Policy",
 	"X-AI-Training", "X-Agent-Policy", "X-LLM-Policy",
 }
 
-type fixtureProxy struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	target    *url.URL
-	transport http.Transport
-	rules     []fixtureRobotRule
-	policy    fixtureReply
-	document  fixtureReply
-
-	mu             sync.Mutex
-	requests       int
-	servedPolicy   bool
-	servedDocument bool
-	failure        error
-}
-
-// get is called only during preflight or with mu held by the proxy.
-func (p *fixtureProxy) get(target *url.URL, limit int64) (fixtureReply, error) {
-	if p.requests >= renderRequests {
-		return fixtureReply{}, fmt.Errorf("fixture request budget exhausted (%d upstream requests)", renderRequests)
+func validateRenderResponse(status int, headers http.Header) error {
+	if status >= 300 && status < 400 {
+		return fmt.Errorf("HTTP %d: redirects are blocked", status)
 	}
-	p.requests++
-	req, err := http.NewRequestWithContext(p.ctx, http.MethodGet, target.String(), nil)
-	if err != nil {
-		return fixtureReply{}, err
+	if status != http.StatusOK {
+		return fmt.Errorf("HTTP %d %s", status, http.StatusText(status))
 	}
-	req.Header.Set("User-Agent", renderUserAgent)
-	resp, err := p.transport.RoundTrip(req)
-	if err != nil {
-		return fixtureReply{}, fmt.Errorf("GET %s: %w", target.RequestURI(), err)
+	if strings.EqualFold(headers.Get("CF-Mitigated"), "challenge") || len(headers.Values("WWW-Authenticate")) != 0 ||
+		len(headers.Values("Proxy-Authenticate")) != 0 {
+		return errors.New("access challenge")
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return fixtureReply{}, fmt.Errorf("GET %s returned HTTP %s; redirects are blocked", target.RequestURI(), resp.Status)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fixtureReply{}, fmt.Errorf("GET %s returned HTTP %s", target.RequestURI(), resp.Status)
-	}
-	if strings.EqualFold(resp.Header.Get("CF-Mitigated"), "challenge") || len(resp.Header.Values("WWW-Authenticate")) != 0 {
-		return fixtureReply{}, fmt.Errorf("GET %s returned an access challenge", target.RequestURI())
-	}
-	for _, policy := range fixturePolicyHeaders {
-		if len(resp.Header.Values(policy)) != 0 {
-			return fixtureReply{}, fmt.Errorf("GET %s returned unsupported %s policy", target.RequestURI(), policy)
+	for _, name := range renderPolicyHeaders {
+		if len(headers.Values(name)) != 0 {
+			return fmt.Errorf("unsupported %s policy", name)
 		}
 	}
-	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
-		return fixtureReply{}, fmt.Errorf("GET %s returned unsupported content encoding", target.RequestURI())
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return fixtureReply{}, fmt.Errorf("read %s: %w", target.RequestURI(), err)
-	}
-	if int64(len(body)) > limit {
-		return fixtureReply{}, fmt.Errorf("GET %s exceeded the %d-byte response limit", target.RequestURI(), limit)
-	}
-	if mediaType, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mediaType == "text/html" {
-		charset := params["charset"]
-		if (charset != "" && !strings.EqualFold(charset, "utf-8")) || !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
-			return fixtureReply{}, fmt.Errorf("GET %s returned HTML outside the UTF-8 fixture scope", target.RequestURI())
-		}
-		if err := checkHTMLPolicy(body); err != nil {
-			return fixtureReply{}, fmt.Errorf("GET %s: %w", target.RequestURI(), err)
-		}
-	}
-	return fixtureReply{headers: resp.Header, body: body}, nil
+	return nil
 }
 
 // LightPanda's policy support is incomplete. Reject these declarations before
@@ -282,74 +287,19 @@ func checkHTMLPolicy(body []byte) error {
 	}
 }
 
-func (p *fixtureProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.failure != nil || p.ctx.Err() != nil {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return
-	}
-
-	reply, err := p.browserReply(r)
-	if err != nil {
-		p.failure = err
-		w.WriteHeader(http.StatusForbidden)
-		p.cancel()
-		return
-	}
-	for _, name := range fixtureResponseHeaders {
-		for _, value := range reply.headers.Values(name) {
-			w.Header().Add(name, value)
-		}
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Write(reply.body)
-}
-
-func (p *fixtureProxy) browserReply(r *http.Request) (fixtureReply, error) {
-	if r.Method == http.MethodConnect || !sameFixtureOrigin(r.URL, p.target) {
-		return fixtureReply{}, fmt.Errorf("LightPanda off-origin request blocked: %s %s", r.Method, r.URL.Redacted())
-	}
-	if r.Method != http.MethodGet || r.Header.Get("Upgrade") != "" {
-		return fixtureReply{}, fmt.Errorf("LightPanda request blocked by fixture proxy: %s %s", r.Method, r.URL.Redacted())
-	}
-	path := r.URL.RequestURI()
-	switch r.Header.Get("Sec-Fetch-Dest") {
-	case "document":
-		if !p.servedPolicy {
-			return fixtureReply{}, errors.New("LightPanda did not check robots.txt")
-		}
-		if path != p.target.RequestURI() || p.servedDocument {
-			return fixtureReply{}, fmt.Errorf("browser navigation blocked by fixture proxy: %s", path)
-		}
-		p.servedDocument = true
-		return p.document, nil
-	case "iframe", "frame":
-		return fixtureReply{}, errors.New("browser frame navigation blocked by fixture proxy")
-	}
-	if path == "/robots.txt" && !p.servedPolicy && !p.servedDocument {
-		p.servedPolicy = true
-		return p.policy, nil
-	}
-	if !p.allowed(r.URL) {
-		return fixtureReply{}, fmt.Errorf("robots.txt disallows browser resource %s", path)
-	}
-	return p.get(r.URL, renderMaxBytes)
-}
-
-type fixtureRobotRule struct {
+type robotRule struct {
 	allow   bool
 	length  int
 	pattern *regexp.Regexp
 }
 
-// This parser is for controlled fixtures. It supports wildcard and fixture-agent
+// The parser supports wildcard and LightPanda-specific
 // groups, case-sensitive path/query patterns, '*' and terminal '$'.
-func fixtureRobots(body string) ([]fixtureRobotRule, error) {
+func parseRenderRobots(body string) ([]robotRule, error) {
 	if !utf8.ValidString(body) || strings.ContainsRune(body, 0) {
 		return nil, errors.New("expected UTF-8 robots.txt")
 	}
-	var groups [3][]fixtureRobotRule
+	var groups [3][]robotRule
 	var unsupported [3]string
 	group, preferred := 0, 0
 	hadRules := false
@@ -386,13 +336,13 @@ func fixtureRobots(body string) ([]fixtureRobotRule, error) {
 			if end {
 				pattern += "$"
 			}
-			groups[group] = append(groups[group], fixtureRobotRule{
+			groups[group] = append(groups[group], robotRule{
 				allow: key == "allow", length: len(path), pattern: regexp.MustCompile(pattern),
 			})
 		}
 	}
 	if unsupported[preferred] != "" {
-		return nil, fmt.Errorf("robots.txt %s policy is unsupported by the bounded render experiment", unsupported[preferred])
+		return nil, fmt.Errorf("robots.txt %s policy is unsupported", unsupported[preferred])
 	}
 	return groups[preferred], nil
 }
@@ -413,10 +363,10 @@ func normalizeRobotPath(path string) string {
 	})
 }
 
-func (p *fixtureProxy) allowed(target *url.URL) bool {
+func robotsAllow(rules []robotRule, target *url.URL) bool {
 	allow, length := true, -1
 	path := normalizeRobotPath(target.RequestURI())
-	for _, rule := range p.rules {
+	for _, rule := range rules {
 		if rule.length >= length && rule.pattern.MatchString(path) {
 			if rule.length > length || rule.allow {
 				allow, length = rule.allow, rule.length

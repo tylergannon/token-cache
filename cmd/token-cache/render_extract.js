@@ -1,12 +1,4 @@
 (() => {
-    // The CLI dumps only this acknowledgement and passage from the settled DOM.
-    const marker = document.createElement("pre");
-    marker.id = "FIXTURE_CAPTURE_ID";
-    const finish = (result) => {
-        marker.textContent = encodeURIComponent(result);
-        document.documentElement.appendChild(marker);
-        return true;
-    };
     const hidden = (element, style) => {
         const box = element.getBoundingClientRect();
         const clipped = (style.clip !== "auto" || style.clipPath !== "none" || style.overflow === "hidden")
@@ -21,9 +13,9 @@
         }
         return true;
     });
-    if (mains.length !== 1) return finish("main");
+    if (mains.length !== 1) return "main";
     const main = mains[0];
-    if (main.closest('[aria-busy="true"]')) return finish("busy");
+    if (main.closest('[aria-busy="true"]')) return "busy";
     const omitted = [];
     const transparent = [];
     for (const element of [main, ...main.querySelectorAll("*")]) {
@@ -53,5 +45,5 @@
             else element.setAttribute("style", style);
         }
     }
-    return finish(body.length > 1048576 ? "oversized" : "text:" + body);
+    return body.length > 1048576 ? "oversized" : "text:" + body;
 })()

@@ -49,16 +49,16 @@ Explicit JSON and TOON retain the previous structured root `--help` reference.
 
 ### CLI web sources
 
-On Linux x86-64, `source add --kind web` uses LightPanda to render a controlled HTTP fixture on a numeric IPv4 loopback address. It saves the original URL, including the query, and the visible text of a single substantive `<main>` or `role="main"` element. This supports static HTML and pages whose scripts populate that element. PDF input is rejected.
+On Linux x86-64, `source add --kind web` uses LightPanda to render an eligible public HTTPS page. It saves the original URL, including the query, and the visible text of a single substantive `<main>` or `role="main"` element once the page settles. This supports static HTML and pages whose scripts populate that element.
 
-Set `TOKEN_CACHE_LIGHTPANDA` to the official Linux x86-64 executable or put it on `PATH` as `lightpanda`. The CLI verifies the executable against the pinned LightPanda 1.0.12 SHA-256 `a7b96c2317f02e88c268587a1907834b88dcb89705d402bdd8928620202cb060`. The release tag resolves to `b816f7e4bec9c002469bf69f28736fd6af5a640c`. The runtime requires `bwrap`, `socat`, Bash, and permission to create unprivileged namespaces. [Official release artifact](https://github.com/lightpanda-io/browser/releases/download/1.0.12/lightpanda-x86_64-linux)
+Set `TOKEN_CACHE_LIGHTPANDA` to the official Linux x86-64 executable or put it on `PATH` as `lightpanda`. The CLI verifies the executable against the pinned LightPanda 1.0.12 SHA-256 `a7b96c2317f02e88c268587a1907834b88dcb89705d402bdd8928620202cb060`. The release tag resolves to `b816f7e4bec9c002469bf69f28736fd6af5a640c`. [Official release artifact](https://github.com/lightpanda-io/browser/releases/download/1.0.12/lightpanda-x86_64-linux)
 
 ```sh
-token-cache source add 'Rex' --kind web --title 'Documentation' --url 'http://127.0.0.1:8080/docs?version=current'
+token-cache source add 'Rex' --kind web --title 'Documentation' --url 'https://example.org/docs?version=current'
 token-cache source view 'Rex' 'Documentation' --full
 ```
 
-Serve a successful UTF-8 `robots.txt` response and a UTF-8 `text/html` document on the same fixture origin. The CLI checks robots rules, limits each run to eight upstream requests and eight seconds, and rejects redirects, off-origin requests, unsupported site policies such as CSP, and HTTP failures including 429. It stores evidence only after rendering and validation succeed.
+The origin must serve a successful UTF-8 `robots.txt` and UTF-8 `text/html` document. The CLI limits acquisition to eight upstream requests, including the robots check, and eight seconds. It blocks private networks, WebSockets, redirects, off-origin requests, and unsupported site policies such as CSP. HTTP failures including a subresource 429 stop acquisition. Evidence is stored after rendering and validation succeed.
 
 ### Local invocation log
 

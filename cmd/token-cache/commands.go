@@ -51,7 +51,7 @@ var commands = []command{
 	{"topic", "export", "TOPIC DESTINATION", "Export one topic to a new portable folder. The destination must not already exist.", nil, []string{"topic export 'Rex' ./rex-bundle", "topic export 'Rex/Desktop UI' './Desktop UI export'"}},
 
 	{"source", "list", "TOPIC", "List source IDs, kinds, titles, and timestamps for a topic.", []option{limit, fields, sourceKind}, []string{"source list 'Rex'", "source list 'Rex' --kind video --fields id,title,timestamp,image"}},
-	{"source", "add", "TOPIC", "Add evidence. Web renders a controlled IPv4 loopback HTTP page with LightPanda. Text accepts a local UTF-8 file or note. Video requires a timestamp and accepts a local PNG/JPEG frame.", []option{
+	{"source", "add", "TOPIC", "Add evidence. Web renders an eligible public HTTPS page with LightPanda. Text accepts a local UTF-8 file or note. Video requires a timestamp and accepts a local PNG/JPEG frame.", []option{
 		sourceKind,
 		{"title", "TITLE", "Source title. Required."},
 		{"note", "TEXT", "Inline text or an annotation on a file or reference."},

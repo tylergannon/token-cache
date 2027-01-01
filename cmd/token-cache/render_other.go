@@ -10,14 +10,14 @@ import (
 
 type lightPanda struct{}
 
-var errLightPandaPlatform = errors.New("the isolated LightPanda experiment requires Linux x86-64")
+var errLightPandaPlatform = errors.New("LightPanda rendering requires Linux x86-64")
 
-func findLightPanda() (*lightPanda, error) {
+func findLightPanda(context.Context) (*lightPanda, error) {
 	return nil, errLightPandaPlatform
 }
 
 func (b *lightPanda) close() {}
 
-func (b *lightPanda) render(context.Context, string, string, *url.URL) (string, error) {
+func (b *lightPanda) render(context.Context, *url.URL, []robotRule, renderPolicy) (string, error) {
 	return "", errLightPandaPlatform
 }
