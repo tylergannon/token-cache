@@ -27,7 +27,12 @@ func TestLightPandaControlledRender(t *testing.T) {
 		wantGET  []string
 	}{
 		{"delayed JavaScript", "/page?q=west%2Fcoast", "Rendered field ledger for the harbor.", "", []string{"/robots.txt", "/page?q=west%2Fcoast", "/ledger.js"}},
-		{"incomplete main", "/never-rendered", "", "timed out waiting for visible main text", []string{"/robots.txt", "/never-rendered"}},
+		{"delayed body without main", "/body?q=west%2Fcoast", "Rendered harbor evidence and a chart.", "", []string{"/robots.txt", "/body?q=west%2Fcoast", "/body.js"}},
+		{"multiple mains", "/multiple-mains", "The north channel opens today.\nThe south channel remains closed.", "", []string{"/robots.txt", "/multiple-mains"}},
+		{"empty main with useful body", "/empty-main", "Field measurements resumed Tuesday.", "", []string{"/robots.txt", "/empty-main"}},
+		{"navigation only", "/nav-only", "", "no substantive visible page text", []string{"/robots.txt", "/nav-only"}},
+		{"empty page", "/empty", "", "no substantive visible page text", []string{"/robots.txt", "/empty"}},
+		{"incomplete main", "/never-rendered", "", "timed out waiting for visible page text", []string{"/robots.txt", "/never-rendered"}},
 		{"response policy", "/header", "", "X-No-AI", []string{"/robots.txt", "/header"}},
 		{"HTML policy", "/meta", "", "HTML meta robots", []string{"/robots.txt", "/meta"}},
 		{"same-origin redirect", "/redirect", "", "HTTP 302", []string{"/robots.txt", "/redirect"}},
@@ -71,6 +76,26 @@ func TestLightPandaControlledRender(t *testing.T) {
 						main.textContent = "Rendered field ledger for the harbor.";
 						main.removeAttribute("aria-busy");
 					}, 425);`)
+				case "/body":
+					fmt.Fprintln(w, `<header>Harbor navigation</header><nav>Catalog and help</nav>
+						<div id="report">Loading the page</div><p style="opacity:0">Unpainted text</p>
+						<footer>Publisher navigation</footer><script src="/body.js"></script>`)
+				case "/body.js":
+					w.Header().Set("Content-Type", "application/javascript")
+					fmt.Fprintln(w, `setTimeout(() => {
+						document.querySelector("#report").innerHTML = "Rendered harbor evidence and <a href='/chart'>a chart</a>.";
+					}, 425);`)
+				case "/multiple-mains":
+					fmt.Fprintln(w, `<main>The north channel opens today.</main><p hidden>Hidden reference.</p><main>The south channel remains closed.</main>`)
+				case "/empty-main":
+					fmt.Fprintln(w, `<main></main><article>Field measurements resumed Tuesday.</article>`)
+				case "/nav-only":
+					fmt.Fprintln(w, `<header>Publisher name and tagline</header>
+						<div role="navigation">Browse documentation and examples</div>
+						<ul><li><a href="/guides">All technical guides</a></li><li><a href="/news">Latest publication news</a></li></ul>
+						<footer>More links and contacts</footer>`)
+				case "/empty":
+					fmt.Fprintln(w, `<body><p style="display:none">There is only unpainted text here.</p></body>`)
 				case "/never-rendered":
 					fmt.Fprintln(w, `<main>Loading the page</main>`)
 				case "/late-child":

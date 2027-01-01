@@ -49,7 +49,7 @@ Explicit JSON and TOON retain the previous structured root `--help` reference.
 
 ### CLI web sources
 
-On Linux x86-64, `source add --kind web` uses LightPanda to render an eligible public HTTPS page. It saves the original URL, including the query, and the visible text of a single substantive `<main>` or `role="main"` element once the page settles. This supports static HTML and pages whose scripts populate that element.
+On Linux x86-64, `source add --kind web` uses LightPanda to render an eligible public HTTPS page. It saves the original URL, including the query, and the substantive visible text once the page settles. It prefers one usable `<main>` or `role="main"` landmark and falls back to visible body content. Pages with only navigation or loading text are refused.
 
 Set `TOKEN_CACHE_LIGHTPANDA` to the official Linux x86-64 executable or put it on `PATH` as `lightpanda`. The CLI verifies the executable against the pinned LightPanda 1.0.12 SHA-256 `a7b96c2317f02e88c268587a1907834b88dcb89705d402bdd8928620202cb060`. The release tag resolves to `b816f7e4bec9c002469bf69f28736fd6af5a640c`. [Official release artifact](https://github.com/lightpanda-io/browser/releases/download/1.0.12/lightpanda-x86_64-linux)
 
