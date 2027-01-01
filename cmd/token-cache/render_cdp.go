@@ -418,7 +418,7 @@ func (r *cdpRender) capture() (string, error) {
 		Context int `json:"executionContextId"`
 	}
 	if err := r.cdp.call(r.session, "Page.createIsolatedWorld", cdpParams{
-		"frameId": r.frame, "worldName": "token-cache-evidence", "grantUniveralAccess": true,
+		"frameId": r.frame, "worldName": "token-cache-evidence",
 	}, &world); err != nil {
 		return "", err
 	}
