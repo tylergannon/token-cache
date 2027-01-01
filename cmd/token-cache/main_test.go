@@ -11,6 +11,29 @@ import (
 	"github.com/toon-format/toon-go"
 )
 
+func TestSubstantiveMainText(t *testing.T) {
+	for _, status := range []string{
+		"The field ledger is loading.",
+		"Please wait. The field ledger is still loading…",
+		"Loading the document…\nPlease wait.",
+		"Progress: 70% complete.",
+	} {
+		if substantiveMainText(status) {
+			t.Errorf("accepted a loading-only main: %q", status)
+		}
+	}
+	for _, passage := range []string{
+		"The field ledger is loading. The current balance is 230 units.",
+		"Loading the document requires a stable network connection.",
+		"The field ledger is loading a set of corrected totals.",
+		"Progress: 70% complete. The remaining work is the quarterly audit.",
+	} {
+		if !substantiveMainText(passage) {
+			t.Errorf("rejected substantive main text: %q", passage)
+		}
+	}
+}
+
 func TestCommandWorkflow(t *testing.T) {
 	base := t.TempDir()
 	root := filepath.Join(base, "Topics")

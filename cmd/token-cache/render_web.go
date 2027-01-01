@@ -33,7 +33,17 @@ const (
 	robotMaxBytes   = 32 << 10
 )
 
+// Match only a complete status message, never a sentence within a longer passage.
+var loadingMainText = regexp.MustCompile(`(?i)^(?:please wait[ ,.!…:]+)?(?:` +
+	`(?:[\p{L}\p{N}'’-]+ ){1,5}(?:is|are) (?:still |currently )?loading|` +
+	`(?:still )?loading(?: (?:the |your )?(?:page|content|data|results|document|resources))?|` +
+	`(?:loading|progress):? [0-9]{1,3}%(?: complete)?|please wait` +
+	`)[.!…]*(?:[ ,.!…]+please wait[.!…]*)?$`)
+
 func substantiveMainText(body string) bool {
+	if loadingMainText.MatchString(strings.Join(strings.Fields(body), " ")) {
+		return false
+	}
 	letters := 0
 	for _, r := range body {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
