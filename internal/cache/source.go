@@ -50,6 +50,9 @@ func addSource(dir string, request Request) error {
 	if request.Path != "" && source.Kind == "text" {
 		source.File = "library/" + source.ID + ".txt"
 	}
+	if request.RenderedText != "" && (source.Kind != "web" || !utf8.ValidString(request.RenderedText) || strings.ContainsRune(request.RenderedText, 0)) {
+		return errors.New("rendered source text must be UTF-8 from a web source")
+	}
 	if err := validateSource(source); err != nil {
 		return err
 	}
@@ -69,9 +72,12 @@ func addSource(dir string, request Request) error {
 		}
 	}()
 
-	if source.Kind == "text" {
-		content := []byte(source.Note)
-		if request.Path != "" {
+	if source.Kind == "text" || request.RenderedText != "" {
+		content := []byte(request.RenderedText)
+		if source.Kind == "text" {
+			content = []byte(source.Note)
+		}
+		if source.Kind == "text" && request.Path != "" {
 			var err error
 			content, err = readFile(request.Path)
 			if err != nil {

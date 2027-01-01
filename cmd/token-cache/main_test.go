@@ -50,7 +50,12 @@ func TestCommandWorkflow(t *testing.T) {
 	if full["text"] != body {
 		t.Fatal("full citation must follow the local stored text")
 	}
-	call(0, "source", "add", topic, "--kind", "web", "--title", "An article", "--url", "https://example.org")
+	rejected := call(1, "source", "add", topic, "--kind", "web", "--title", "An article", "--url", "https://example.org")
+	if !strings.Contains(rejected["error"].(string), "IPv4 loopback") {
+		t.Fatalf("out-of-scope web add did not explain its restriction: %v", rejected)
+	}
+	call(0, "index", "follow", topic, "A detail")
+	call(0, "source", "add", topic, "--kind", "video", "--title", "A recording", "--url", "https://example.org", "--timestamp", "01:40")
 	call(1, "index", "follow", topic, "A detail")
 	call(0, "policy", "set", topic, "--cadence", "Weekly", "--rate-limit", "One a day")
 	after := call(0, "policy", "set", topic, "--cadence=")["policy"].(map[string]any)

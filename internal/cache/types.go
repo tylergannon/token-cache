@@ -40,6 +40,7 @@ type Request struct {
 	Note          string `json:"note"`
 	Path          string `json:"path"`
 	ImagePath     string `json:"imagePath"`
+	RenderedText  string `json:"-"`
 	KeepCadence   bool   `json:"keepCadence"`
 	KeepRateLimit bool   `json:"keepRateLimit"`
 }
