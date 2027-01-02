@@ -104,6 +104,82 @@ func TestCommandWorkflow(t *testing.T) {
 	call(1, "topic", "view", "Missing")
 }
 
+func TestLocalOriginalWorkflow(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "topics")
+	const topic = "Field originals"
+	call := func(want int, args ...string) result {
+		t.Helper()
+		var out bytes.Buffer
+		argv := append([]string{"--root", root, "--format", "json"}, args...)
+		if code := run(&out, "token-cache", argv); code != want {
+			t.Fatalf("%v = exit %d, want %d: %s", args, code, want, &out)
+		}
+		var data result
+		if err := json.Unmarshal(out.Bytes(), &data); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	call(0, "topic", "create", topic)
+
+	const filename = "record_[draft]`.HTML"
+	const body = "<!doctype html>\r\n<main>Original café</main><script>fetch('/witness')</script>\n"
+	selected := filepath.Join(base, filename)
+	if err := os.WriteFile(selected, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	add := func(want int, title, path string, extra ...string) result {
+		t.Helper()
+		return call(want, append([]string{"source", "add", topic, "--kind", "local", "--title", title, "--file", path}, extra...)...)
+	}
+	add(2, "URL and file", selected, "--url", "https://127.0.0.1/")
+	add(2, "Missing file", "")
+	link := filepath.Join(base, "link.html")
+	if err := os.Symlink(selected, link); err != nil {
+		t.Fatal(err)
+	}
+	add(1, "Symlink", link)
+	disguised := filepath.Join(base, "disguised.png")
+	if err := os.WriteFile(disguised, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	add(1, "Mismatched content", disguised)
+
+	const title = "<em>Original</em>"
+	source := add(0, title, selected)["source"].(map[string]any)
+	id := source["id"].(string)
+	path := source["file"].(string)
+	if source["reference"] != filename || filepath.Base(path) != id+".html.txt" {
+		t.Fatalf("wrong provenance or unsafe stored name: %v", source)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != body {
+		t.Fatalf("stored bytes changed: %q, %v", data, err)
+	}
+	call(0, "index", "build", topic)
+	indexData := call(0, "index", "view", topic, "--full")["index"].(map[string]any)
+	index := indexData["markdown"].(string)
+	if indexData["sourceCount"] != float64(1) || !strings.Contains(index, "Stored original") ||
+		!strings.Contains(index, filename) || !strings.Contains(index, id+".html.txt") ||
+		strings.Contains(index, title) || strings.Contains(index, body) {
+		t.Fatalf("unexpected local original index: %s", index)
+	}
+	citation := call(0, "index", "follow", topic, id)["source"].(map[string]any)
+	if citation["file"] != path || citation["reference"] != filename || citation["text"] != nil || citation["image"] != nil {
+		t.Fatalf("unexpected local original citation: %v", citation)
+	}
+	dest := filepath.Join(base, "portable")
+	call(0, "topic", "export", topic, dest)
+	call(0, "topic", "import", dest, "--name", "Restored")
+	restored := call(0, "index", "follow", "Restored", id)["source"].(map[string]any)
+	if restored["reference"] != filename || restored["file"] == path {
+		t.Fatalf("portable copy lost identity or reused original location: %v", restored)
+	}
+	if data, err := os.ReadFile(restored["file"].(string)); err != nil || string(data) != body {
+		t.Fatalf("restored bytes changed: %q, %v", data, err)
+	}
+}
+
 func TestAXIOutputAndUsage(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "uncreated")
 	var out bytes.Buffer

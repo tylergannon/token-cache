@@ -47,6 +47,18 @@ go build -tags token_cache_axi_proof -o dist/token-cache ./cmd/token-cache
 
 Explicit JSON and TOON retain the previous structured root `--help` reference.
 
+### CLI local originals
+
+Use `source add --kind local --file PATH` to copy an explicitly selected PNG, JPEG, GIF, WebP, MP4, UTF-8 TXT, HTML or PDF original up to 8 MB into a topic. The catalog records its original filename and the stored path. HTML is retained as plain text with a `.html.txt` suffix and its original bytes. The import reads from the filesystem.
+
+```sh
+token-cache source add 'Rex' --kind local --title 'Original field report' --file ./report.pdf
+token-cache index build 'Rex'
+token-cache index follow 'Rex' 'Original field report'
+```
+
+Use `source list 'Rex' --kind local` to browse original files. A registered Subject library can find them by title or original filename in the index. Use `--kind text` for text notes or a local UTF-8 file with a readable CLI excerpt.
+
 ### CLI web sources
 
 On Linux x86-64, `source add --kind web` uses LightPanda to render an eligible public HTTPS page. It saves the original URL, including the query, and the substantive visible text once the page settles. It prefers one usable `<main>` or `role="main"` landmark and falls back to visible body content. Pages with only navigation or loading text are refused.

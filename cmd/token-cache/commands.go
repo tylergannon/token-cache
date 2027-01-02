@@ -31,7 +31,7 @@ var name = option{"name", "NAME", "Give the new copy a different name."}
 var parent = option{"parent", "TOPIC", "Select a parent by ID, exact name, or topic path."}
 var cadence = option{"cadence", "TEXT", "Record refresh cadence. Empty clears it."}
 var rateLimit = option{"rate-limit", "TEXT", "Record a rate limit. Empty clears it."}
-var sourceKind = option{"kind", "text|web|video", "Select the source type."}
+var sourceKind = option{"kind", "text|local|web|video", "Select the source type."}
 
 type command struct {
 	group       string
@@ -51,21 +51,22 @@ var commands = []command{
 	{"topic", "export", "TOPIC DESTINATION", "Export one topic to a new portable folder. The destination must not already exist.", nil, []string{"topic export 'Rex' ./rex-bundle", "topic export 'Rex/Desktop UI' './Desktop UI export'"}},
 
 	{"source", "list", "TOPIC", "List source IDs, kinds, titles, and timestamps for a topic.", []option{limit, fields, sourceKind}, []string{"source list 'Rex'", "source list 'Rex' --kind video --fields id,title,timestamp,image"}},
-	{"source", "add", "TOPIC", "Add evidence. Web renders an eligible public HTTPS page with LightPanda. Text accepts a local UTF-8 file or note. Video requires a timestamp and accepts a local PNG/JPEG frame.", []option{
+	{"source", "add", "TOPIC", "Add evidence. Local copies a selected original. Text accepts a local UTF-8 file or note. Web renders an eligible public HTTPS page with LightPanda. Video requires a timestamp and accepts a local PNG/JPEG frame.", []option{
 		sourceKind,
 		{"title", "TITLE", "Source title. Required."},
 		{"note", "TEXT", "Inline text or an annotation on a file or reference."},
-		{"file", "PATH", "Local UTF-8 text file to copy. Text only."},
+		{"file", "PATH", "File to copy. Text accepts UTF-8. Local accepts PNG, JPEG, GIF, WebP, MP4, UTF-8 TXT, HTML and PDF."},
 		{"reference", "TEXT", "Text provenance such as a URL or original filename. Text only."},
 		{"url", "URL", "For web, an eligible public HTTPS page you are authorized to access. For video, an HTTP(S) reference. Required for both."},
 		{"timestamp", "MM:SS", "Video moment in MM:SS or H:MM:SS. Required for video."},
 		{"frame", "PATH", "Local PNG or JPEG screenshot to copy. Video only."},
 	}, []string{
 		"source add 'Rex' --kind text --title 'Resume protocol' --file ./resume.txt",
+		"source add 'Rex' --kind local --title 'Original field report' --file ./report.pdf",
 		"source add 'Rex' --kind web --title 'Documentation' --url 'https://example.org/docs?version=current'",
 		"source add 'Rex' --kind video --title 'Demo moment' --url https://example.org/demo --timestamp 01:40 --frame ./frame.png",
 	}},
-	{"source", "view", "TOPIC SOURCE", "Read source provenance, a text excerpt, or the saved frame path.", []option{full}, []string{"source view 'Rex' 'Resume protocol'", "source view 'Rex' 'Resume protocol' --full"}},
+	{"source", "view", "TOPIC SOURCE", "Read source provenance, a text excerpt, or the path to a stored original or frame.", []option{full}, []string{"source view 'Rex' 'Resume protocol'", "source view 'Rex' 'Resume protocol' --full"}},
 	{"index", "build", "TOPIC", "Rebuild the Markdown routing index for a topic.", nil, []string{"index build 'Rex'", "index build 'Rex/Desktop UI'"}},
 	{"index", "view", "TOPIC", "Show index freshness and the Markdown routing index.", []option{full}, []string{"index view 'Rex'", "index view 'Rex' --full"}},
 	{"index", "follow", "TOPIC SOURCE", "Follow a citation from a current index to its evidence. Use the source title or ID.", []option{full}, []string{"index follow 'Rex' 'Demo moment'", "index follow 'Rex' 'Resume protocol' --full"}},
@@ -274,6 +275,7 @@ func (call invocation) helpOutput() any {
 		examples = []string{
 			call.command("source add", []string{"--kind", "text", "--title", "'Field note'", "--note", "'Your note text'"}, topic),
 			call.command("source add", []string{"--kind", "text", "--title", "'Local evidence'", "--file", "./notes.txt"}, topic),
+			call.command("source add", []string{"--kind", "local", "--title", "'Original field report'", "--file", "./report.pdf"}, topic),
 			call.command("source add", []string{"--kind", "video", "--title", "'Demo moment'", "--url", "https://example.org/demo", "--timestamp", "01:40", "--frame", "./frame.png"}, topic),
 		}
 	}
