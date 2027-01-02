@@ -128,6 +128,8 @@ func (s *Store) perform(request Request) (string, string, error) {
 		return id, "Source saved to the local cache.", addSource(dir, request)
 	case "index":
 		return id, "Local index rebuilt.", rebuildIndex(dir)
+	case "derive":
+		return id, "Local video derivatives saved.", saveVideoDerivatives(dir, request.VideoOutput)
 	case "metadata":
 		var item manifest
 		if err := readJSON(filepath.Join(dir, manifestName), &item); err != nil {

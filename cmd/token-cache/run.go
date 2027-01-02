@@ -289,6 +289,8 @@ func (call invocation) source(store *cache.Store, topic cache.Topic, snapshot ca
 		return call.sourceList(topic, snapshot)
 	case "view":
 		return call.sourceView(topic, snapshot, false)
+	case "derive":
+		return call.deriveVideo(store, topic, snapshot)
 	}
 	ref := call.values["url"]
 	if call.values["kind"] == "text" {
@@ -430,6 +432,9 @@ func (call invocation) sourceView(topic cache.Topic, snapshot cache.Snapshot, ci
 	if citation {
 		data["indexPath"] = filepath.Join(topic.Path, "index", "README.md")
 	}
+	if call.spec.action == "derive" {
+		data["indexState"] = topic.IndexState
+	}
 	showFull := call.values["full"] == "true"
 	truncated := false
 	var text string
@@ -445,6 +450,26 @@ func (call invocation) sourceView(topic cache.Topic, snapshot cache.Snapshot, ci
 			truncated = true
 		}
 	}
+	if source.HasVideoDerivatives(topic.Path) {
+		video := source.Video
+		transcript := filepath.Join(topic.Path, video.TranscriptPath())
+		body, err := readStoredText(topic.Path, transcript)
+		if err != nil {
+			return call.failure(fmt.Errorf("could not read the stored transcript: %w", err))
+		}
+		frames := make([]result, 0, len(video.FrameTimesMS))
+		for _, at := range video.FrameTimesMS {
+			frames = append(frames, result{"timeMS": at, "timestamp": cache.VideoTime(at),
+				"file": filepath.Join(topic.Path, video.FramePath(at))})
+		}
+		content["derivatives"] = result{"transcript": transcript, "frames": frames, "sourceSHA256": video.SourceSHA256}
+		preview, total := bodyPreview(body, showFull)
+		content["transcriptText"] = preview
+		if total != 0 {
+			content["transcriptTextCharacters"] = total
+			truncated = true
+		}
+	}
 	// A file import uses its original preview as the note when no annotation
 	// was supplied. Keep independently supplied annotations without duplicating text.
 	if source.Note != "" && !sameAsStoredPreview(source.Note, text) {
@@ -456,7 +481,11 @@ func (call invocation) sourceView(topic cache.Topic, snapshot cache.Snapshot, ci
 		}
 	}
 	if truncated {
-		data["help"] = []string{call.hint(call.group, call.spec.action, shellArg(call.args[0]), shellArg(call.args[1]), "--full")}
+		action := []string{call.group, call.spec.action}
+		if call.spec.action == "derive" {
+			action = []string{"source", "view"}
+		}
+		data["help"] = []string{call.hint(action[0], action[1], shellArg(call.args[0]), shellArg(call.args[1]), "--full")}
 	}
 	if call.text() {
 		return call.sourceDetailView(topic, source, content, truncated, citation), 0

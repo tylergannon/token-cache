@@ -111,6 +111,12 @@ func rebuildIndex(dir string) error {
 			} else if source.Kind != "text" {
 				fmt.Fprintf(&index, " · <%s>", source.Reference)
 			}
+			if source.HasVideoDerivatives(dir) {
+				fmt.Fprintf(&index, " · %s", libraryLink("Timestamped transcript", source.Video.TranscriptPath()))
+				for _, at := range source.Video.FrameTimesMS {
+					fmt.Fprintf(&index, " · %s", libraryLink("Still at "+VideoTime(at), source.Video.FramePath(at)))
+				}
+			}
 			excerpt := []rune(strings.Join(strings.Fields(source.Note), " "))
 			if len(excerpt) > 180 {
 				excerpt = append(excerpt[:180], '…')

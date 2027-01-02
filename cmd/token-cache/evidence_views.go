@@ -132,7 +132,13 @@ func (call invocation) sourceDetailView(topic cache.Topic, source cache.Source, 
 	if citation {
 		fmt.Fprintf(&out, "Current index %s/index/README.md\n", label(shortPath(topic.Path)))
 	}
-	for _, key := range []string{"note", "text"} {
+	if video, ok := content["derivatives"].(result); ok {
+		fmt.Fprintf(&out, "Timestamped transcript %s\n", label(shortPath(video["transcript"].(string))))
+		for _, frame := range video["frames"].([]result) {
+			fmt.Fprintf(&out, "Still at %s %s\n", frame["timestamp"], label(shortPath(frame["file"].(string))))
+		}
+	}
+	for _, key := range []string{"note", "text", "transcriptText"} {
 		if body, exists := content[key].(string); exists {
 			fmt.Fprintf(&out, "\n%s\n", readableBody(body))
 			if total, truncated := content[key+"Characters"].(int); truncated {
@@ -141,7 +147,14 @@ func (call invocation) sourceDetailView(topic cache.Topic, source cache.Source, 
 		}
 	}
 	if truncated {
-		next(&out, "Read the full source", call.command(call.group+" "+call.spec.action, []string{"--full"}, call.args...))
+		verb := call.group + " " + call.spec.action
+		if call.spec.action == "derive" {
+			verb = "source view"
+		}
+		next(&out, "Read the full source", call.command(verb, []string{"--full"}, call.args...))
+	}
+	if call.spec.action == "derive" && topic.IndexState != "current" {
+		next(&out, "Build the index to publish the derivative citations", call.command("index build", nil, call.args[0]))
 	}
 	return textView(out.String())
 }
