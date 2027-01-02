@@ -21,7 +21,7 @@ const maxTextSize = 8 << 20
 
 func (call invocation) execute() (any, int) {
 	if call.group == "settings" {
-		return result{"root": call.root, "rootPrecedence": "--root, then TOKEN_CACHE_ROOT, then the macOS default library", "refresh": "metadata only", "acquisition": "local text, loopback web pages rendered by LightPanda, and video references", "portability": "one topic per folder"}, 0
+		return result{"root": call.root, "rootPrecedence": "--root, then TOKEN_CACHE_ROOT, then the macOS default library", "refresh": "metadata only", "acquisition": "local text, LightPanda rendering for eligible and authorized public HTTPS pages, and video references", "portability": "one topic per folder"}, 0
 	}
 	if problem := call.validate(); problem != "" {
 		return call.usageError(problem)
