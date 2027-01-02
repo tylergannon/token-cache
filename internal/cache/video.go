@@ -118,6 +118,45 @@ func (s Source) HasVideoDerivatives(dir string) bool {
 	return true
 }
 
+// CheckVideoDerivativeFiles verifies that the catalog's artifact paths can be
+// opened before a command exposes the set as available.
+func (s Source) CheckVideoDerivativeFiles(dir string) error {
+	if !s.HasVideoDerivatives(dir) {
+		return errors.New("invalid stored video derivative metadata")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	files := []string{s.Video.TranscriptPath()}
+	for _, at := range s.Video.FrameTimesMS {
+		files = append(files, s.Video.FramePath(at))
+	}
+	for _, name := range files {
+		if err := checkVideoDerivativeFile(root, name); err != nil {
+			return fmt.Errorf("stored video derivative %s is unavailable: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func checkVideoDerivativeFile(root *os.Root, name string) error {
+	file, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > maxFileSize {
+		return errors.New("expected a nonempty regular file no larger than 8 MB")
+	}
+	return nil
+}
+
 func saveVideoDerivatives(dir string, output *GeneratedVideo) error {
 	if output == nil {
 		return errors.New("missing generated video artifacts")
@@ -142,7 +181,7 @@ func saveVideoDerivatives(dir string, output *GeneratedVideo) error {
 	}
 	if source.Video != nil {
 		if source.HasVideoDerivatives(dir) && source.Video.SourceSHA256 == digest {
-			return nil
+			return source.CheckVideoDerivativeFiles(dir)
 		}
 		return errors.New("the source already has derivatives for a different original or invalid metadata")
 	}

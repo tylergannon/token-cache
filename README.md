@@ -69,7 +69,7 @@ token-cache index build 'Rex'
 token-cache index follow 'Rex' 'Recorded demo' --full
 ```
 
-The original source keeps its ID and bytes. Its citation links a WebVTT transcript and up to eight PNG stills sampled within speech cues. Use `subject NAME search --in all WORDS` for transcript text in a registered library. Repeating a successful derive reads the existing artifacts.
+The original source keeps its ID and bytes. Its citation links a WebVTT transcript and up to eight PNG stills sampled within speech cues. Use `subject NAME search --in all WORDS` for transcript text in a registered library. Repeating a successful derive reads the existing artifacts. If a stored artifact is unavailable, restore it from a verified copy before retrying.
 
 ### CLI web sources
 

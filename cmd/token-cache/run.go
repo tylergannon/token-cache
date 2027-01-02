@@ -450,7 +450,10 @@ func (call invocation) sourceView(topic cache.Topic, snapshot cache.Snapshot, ci
 			truncated = true
 		}
 	}
-	if source.HasVideoDerivatives(topic.Path) {
+	if source.Video != nil {
+		if err := source.CheckVideoDerivativeFiles(topic.Path); err != nil {
+			return call.failure(err)
+		}
 		video := source.Video
 		transcript := filepath.Join(topic.Path, video.TranscriptPath())
 		body, err := readStoredText(topic.Path, transcript)

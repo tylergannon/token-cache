@@ -111,7 +111,10 @@ func rebuildIndex(dir string) error {
 			} else if source.Kind != "text" {
 				fmt.Fprintf(&index, " · <%s>", source.Reference)
 			}
-			if source.HasVideoDerivatives(dir) {
+			if source.Video != nil {
+				if err := source.CheckVideoDerivativeFiles(dir); err != nil {
+					return err
+				}
 				fmt.Fprintf(&index, " · %s", libraryLink("Timestamped transcript", source.Video.TranscriptPath()))
 				for _, at := range source.Video.FrameTimesMS {
 					fmt.Fprintf(&index, " · %s", libraryLink("Still at "+VideoTime(at), source.Video.FramePath(at)))
