@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,6 +150,22 @@ func TestFlatIndexSearchJourney(t *testing.T) {
 		if strings.Count(out, "\n  \""+ref+"\",") != 1 {
 			t.Fatalf("all search: expected exactly one result for %s:\n%s", ref, out)
 		}
+	}
+}
+
+func TestShowEncodingFailureReturnsFailureStatus(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SUBJECT_HOME", filepath.Join(tmp, "home"))
+	lib := makeLibrary(t, tmp, "evidence")
+	var picture bytes.Buffer
+	must(t, png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))))
+	must(t, os.WriteFile(filepath.Join(lib, "library", "still.png"), picture.Bytes(), 0o600))
+	assertCLI(t, tmp, 0, "added: evidence", "add", "evidence", lib)
+	assertCLI(t, tmp, 0, "claim with fencing", "evidence", "show", "library/src.go:2")
+
+	out, code := runCLI(t, tmp, "evidence", "show", "library/still.png")
+	if code != 1 || out != "error: could not encode the response\n" {
+		t.Fatalf("show PNG = exit %d, output %q; want exit 1 and an encoding error", code, out)
 	}
 }
 
