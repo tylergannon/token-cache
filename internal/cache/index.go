@@ -39,6 +39,10 @@ func currentIndexState(path string, sources catalog) (string, error) {
 }
 
 func readIndex(topic Topic, sources catalog) (string, error) {
+	if topic.IndexArtifactError != "" {
+		return "This index is out of date. Restore the unavailable video artifacts before following citations.\n\n" +
+			topic.IndexArtifactError + "\n", nil
+	}
 	data, err := readFile(filepath.Join(topic.Path, indexName))
 	if err != nil {
 		return "", err

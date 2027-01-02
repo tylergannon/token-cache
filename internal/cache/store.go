@@ -216,6 +216,18 @@ func (s *Store) snapshot(selected, message string) (Snapshot, error) {
 				return Snapshot{}, err
 			}
 		}
+		if topic.IndexState == "current" {
+			for _, source := range sources.Sources {
+				if source.Video == nil {
+					continue
+				}
+				if err := source.CheckVideoDerivativeFiles(absoluteDir); err != nil {
+					topic.IndexState = "stale"
+					topic.IndexArtifactError = err.Error()
+					break
+				}
+			}
+		}
 		catalogs[topic.ID] = sources
 		result.Topics = append(result.Topics, topic)
 	}

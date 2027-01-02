@@ -13,6 +13,8 @@ type Topic struct {
 	IndexState  string `json:"indexState"`
 	Path        string `json:"path"`
 	SourceCount int    `json:"sourceCount"`
+
+	IndexArtifactError string `json:"-"`
 }
 
 type Source struct {

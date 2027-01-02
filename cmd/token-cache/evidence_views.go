@@ -86,6 +86,10 @@ func (call invocation) indexView(topic cache.Topic, snapshot cache.Snapshot) tex
 	var out strings.Builder
 	path := topicPath(topic, topicsByID(snapshot.Topics))
 	fmt.Fprintf(&out, "%s · %s\n", label(path), indexStatus(topic.IndexState))
+	if topic.IndexArtifactError != "" {
+		fmt.Fprintf(&out, "\n%s", readableBody(snapshot.Index))
+		return textView(out.String())
+	}
 	selector := executableSelector(topic, snapshot.Topics)
 	if topic.IndexState != "current" {
 		next(&out, "Build the index before following citations", call.command("index build", nil, selector))

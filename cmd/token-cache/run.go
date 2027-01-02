@@ -360,7 +360,7 @@ func (call invocation) index(store *cache.Store, topic cache.Topic, snapshot cac
 		preview, total := bodyPreview(snapshot.Index, call.values["full"] == "true")
 		data["markdown"] = preview
 		hints := []string{}
-		if topic.IndexState == "stale" {
+		if topic.IndexState == "stale" && topic.IndexArtifactError == "" {
 			hints = append(hints, rebuild)
 		}
 		if topic.IndexState == "current" && topic.SourceCount != 0 {
@@ -372,6 +372,9 @@ func (call invocation) index(store *cache.Store, topic cache.Topic, snapshot cac
 		}
 		return result{"index": data, "help": hints}, 0
 	default:
+		if topic.IndexArtifactError != "" {
+			return call.failure(fmt.Errorf("the index is stale: %s", topic.IndexArtifactError))
+		}
 		if topic.IndexState != "current" {
 			return call.failure(fmt.Errorf("the index is %s; build it before following citations", topic.IndexState), rebuild)
 		}

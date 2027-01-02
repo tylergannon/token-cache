@@ -62,6 +62,19 @@ func TestVideoDerivativesRejectMissingStillOnRetrieval(t *testing.T) {
 	cloneSource := clone.Sources[0]
 	cloneFolder := filepath.Dir(filepath.Dir(cloneSource.File))
 	still := filepath.Join(cloneFolder, cloneSource.Video.FramePath(1000))
+	indexView := func() map[string]any {
+		t.Helper()
+		response := command(0, "index", "view", clone.SelectedID, "--full")
+		idx, ok := response["index"].(map[string]any)
+		if !ok {
+			t.Fatalf("missing index details: %v", response)
+		}
+		return idx
+	}
+	healthy := indexView()
+	if healthy["state"] != "current" || !strings.Contains(fmt.Sprint(healthy["markdown"]), "[Still at") {
+		t.Fatalf("healthy index is missing its still citation: %v", healthy)
+	}
 
 	good := [][]string{
 		{"source", "view", clone.SelectedID, source.ID},
@@ -73,6 +86,12 @@ func TestVideoDerivativesRejectMissingStillOnRetrieval(t *testing.T) {
 	}
 	if err := os.Remove(still); err != nil {
 		t.Fatal(err)
+	}
+	unavailable := indexView()
+	markdown := fmt.Sprint(unavailable["markdown"])
+	if unavailable["state"] != "stale" || !strings.Contains(markdown, "unavailable") ||
+		!strings.Contains(markdown, filepath.Base(still)) || strings.Contains(markdown, "[Still at") {
+		t.Fatalf("index presented an unavailable still as current or linked: %v", unavailable)
 	}
 	for _, args := range append(good, []string{"index", "build", clone.SelectedID}) {
 		data := command(1, args...)
@@ -86,6 +105,10 @@ func TestVideoDerivativesRejectMissingStillOnRetrieval(t *testing.T) {
 	}
 	if err := os.WriteFile(still, frame.Bytes(), 0600); err != nil {
 		t.Fatal(err)
+	}
+	restored := indexView()
+	if restored["state"] != "current" || restored["built"] != healthy["built"] || restored["markdown"] != healthy["markdown"] {
+		t.Fatalf("restoration did not recover the same index: %v", restored)
 	}
 	for _, args := range good {
 		command(0, args...)
