@@ -63,6 +63,8 @@ func evidenceKind(source cache.Source) string {
 	}
 	if source.Image != "" {
 		kind += " · saved frame"
+	} else if source.Kind == "local" && source.File != "" {
+		kind += " · stored original"
 	} else if source.Kind == "text" && source.File != "" {
 		kind += " · stored locally"
 	}
@@ -121,7 +123,11 @@ func (call invocation) sourceDetailView(topic cache.Topic, source cache.Source, 
 		fmt.Fprintf(&out, "Saved frame %s\n", label(shortPath(source.Image)))
 	}
 	if source.File != "" {
-		fmt.Fprintf(&out, "Stored text %s\n", label(shortPath(source.File)))
+		if source.Kind == "local" {
+			fmt.Fprintf(&out, "Stored original %s\n", label(shortPath(source.File)))
+		} else {
+			fmt.Fprintf(&out, "Stored text %s\n", label(shortPath(source.File)))
+		}
 	}
 	if citation {
 		fmt.Fprintf(&out, "Current index %s/index/README.md\n", label(shortPath(topic.Path)))

@@ -20,7 +20,8 @@ struct Source: Decodable, Identifiable {
     }
 
     var location: String {
-        URL(string: reference)?.host ?? (reference.isEmpty ? "Local text" : reference)
+        if kind == "local" { return reference }
+        return URL(string: reference)?.host ?? (reference.isEmpty ? "Local text" : reference)
     }
 }
 
@@ -352,13 +353,19 @@ struct ApplicationView: View {
         let files = sources.filter { !$0.file.isEmpty || !$0.image.isEmpty }
         return Group {
             if files.isEmpty {
-                ContentUnavailableView("No local files", systemImage: "folder", description: Text("Imported text and screenshots appear here."))
+                ContentUnavailableView("No local files", systemImage: "folder", description: Text("Stored originals, text and screenshots appear here."))
             } else {
                 List(files) { source in
                     HStack {
                         Label(source.title, systemImage: source.icon)
                         Spacer()
-                        if !source.file.isEmpty { Button("Open Text") { openLocal(source.file) } }
+                        if !source.file.isEmpty {
+                            if source.kind == "local" {
+                                Button("Reveal Original") { reveal(source.file) }
+                            } else {
+                                Button("Open Text") { openLocal(source.file) }
+                            }
+                        }
                         if !source.image.isEmpty { Button("Open Screenshot") { openLocal(source.image) } }
                     }
                     .padding(.vertical, 5)
@@ -412,7 +419,8 @@ private struct SourceInspector: View {
     let source: Source
 
     private var referenceURL: URL? {
-        guard let url = URL(string: source.reference), ["http", "https"].contains(url.scheme ?? "") else { return nil }
+        guard source.kind != "local", let url = URL(string: source.reference),
+              ["http", "https"].contains(url.scheme ?? "") else { return nil }
         return url
     }
 
@@ -426,6 +434,8 @@ private struct SourceInspector: View {
                 }
                 if let url = referenceURL {
                     Link(source.reference, destination: url).font(.callout).lineLimit(2)
+                } else if source.kind == "local" {
+                    Text(source.reference).font(.callout).textSelection(.enabled)
                 }
                 if !source.note.isEmpty {
                     Text(source.note).textSelection(.enabled)
@@ -439,7 +449,9 @@ private struct SourceInspector: View {
                 } else if source.kind == "video" {
                     Text("No screenshot attached").font(.callout).foregroundStyle(.secondary)
                 }
-                if !source.file.isEmpty {
+                if source.kind == "local" && !source.file.isEmpty {
+                    Button("Reveal Original") { reveal(source.file) }
+                } else if !source.file.isEmpty {
                     Button("Open Stored Text") { openLocal(source.file) }
                     if let preview = preview(), preview != source.note {
                         Text(preview).font(.system(.callout, design: .monospaced)).textSelection(.enabled)

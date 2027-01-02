@@ -21,7 +21,7 @@ const maxTextSize = 8 << 20
 
 func (call invocation) execute() (any, int) {
 	if call.group == "settings" {
-		return result{"root": call.root, "rootPrecedence": "--root, then TOKEN_CACHE_ROOT, then the macOS default library", "refresh": "metadata only", "acquisition": "local text, LightPanda rendering for eligible and authorized public HTTPS pages, and video references", "portability": "one topic per folder"}, 0
+		return result{"root": call.root, "rootPrecedence": "--root, then TOKEN_CACHE_ROOT, then the macOS default library", "refresh": "metadata only", "acquisition": "local originals and text, LightPanda rendering for eligible and authorized public HTTPS pages, and video references", "portability": "one topic per folder"}, 0
 	}
 	if problem := call.validate(); problem != "" {
 		return call.usageError(problem)
@@ -80,7 +80,7 @@ func (call invocation) validate() string {
 	switch call.spec.group + " " + call.spec.action {
 	case "source list":
 		if kind, exists := call.values["kind"]; exists && !validKind(kind) {
-			return "--kind must be text, web, or video."
+			return "--kind must be text, local, web, or video."
 		}
 	case "source add":
 		return call.validateAdd()
@@ -99,13 +99,14 @@ var timestampPattern = regexp.MustCompile(`^(?:[0-9]+:)?[0-9]{1,2}:[0-5][0-9]$`)
 func (call invocation) validateAdd() string {
 	kind := call.values["kind"]
 	if !validKind(kind) {
-		return "--kind is required. Choose text, web, or video."
+		return "--kind is required. Choose text, local, web, or video."
 	}
 	if strings.TrimSpace(call.values["title"]) == "" {
 		return "--title is required."
 	}
 	inapplicable := map[string][]string{
 		"text":  {"url", "timestamp", "frame"},
+		"local": {"url", "reference", "timestamp", "frame"},
 		"web":   {"file", "reference", "timestamp", "frame"},
 		"video": {"file", "reference"},
 	}
@@ -117,7 +118,10 @@ func (call invocation) validateAdd() string {
 	if kind == "text" && call.values["file"] == "" && strings.TrimSpace(call.values["note"]) == "" {
 		return "A text source needs --file or --note."
 	}
-	if kind != "text" && strings.TrimSpace(call.values["url"]) == "" {
+	if kind == "local" && call.values["file"] == "" {
+		return "A local original needs --file."
+	}
+	if (kind == "web" || kind == "video") && strings.TrimSpace(call.values["url"]) == "" {
 		return "Web and video sources need --url."
 	}
 	if kind == "video" && !timestampPattern.MatchString(strings.TrimSpace(call.values["timestamp"])) {
@@ -127,7 +131,7 @@ func (call invocation) validateAdd() string {
 }
 
 func validKind(value string) bool {
-	return value == "text" || value == "web" || value == "video"
+	return value == "text" || value == "local" || value == "web" || value == "video"
 }
 
 func (call invocation) failure(err error, help ...string) (result, int) {
@@ -429,7 +433,7 @@ func (call invocation) sourceView(topic cache.Topic, snapshot cache.Snapshot, ci
 	showFull := call.values["full"] == "true"
 	truncated := false
 	var text string
-	if source.File != "" {
+	if source.File != "" && source.Kind != "local" {
 		text, err = readStoredText(topic.Path, source.File)
 		if err != nil {
 			return call.failure(fmt.Errorf("could not read the source's stored text: %w", err), call.command("topic view", nil, call.args[0]))

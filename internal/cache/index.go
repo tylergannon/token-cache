@@ -71,6 +71,7 @@ func rebuildIndex(dir string) error {
 	}
 	for _, group := range []struct{ kind, title string }{
 		{"text", "Text and notes"},
+		{"local", "Local originals"},
 		{"web", "Web references"},
 		{"video", "Video moments"},
 	} {
@@ -83,17 +84,31 @@ func rebuildIndex(dir string) error {
 				fmt.Fprintf(&index, "## %s\n\n", group.title)
 				heading = true
 			}
-			fmt.Fprintf(&index, "- **%s**", source.Title)
+			title := source.Title
+			if source.Kind == "local" {
+				title = literalMarkdown.Replace(title)
+			}
+			fmt.Fprintf(&index, "- **%s**", title)
 			if source.Timestamp != "" {
 				fmt.Fprintf(&index, " at %s", source.Timestamp)
 			}
 			if source.File != "" {
-				fmt.Fprintf(&index, " · %s", libraryLink("Saved text", source.File))
+				label := "Saved text"
+				if source.Kind == "local" {
+					label = "Stored original"
+				}
+				fmt.Fprintf(&index, " · %s", libraryLink(label, source.File))
 			}
 			if source.Image != "" {
 				fmt.Fprintf(&index, " · %s", libraryLink("Screenshot", source.Image))
 			}
-			if source.Kind != "text" {
+			if source.Kind == "local" {
+				fence := "`"
+				for strings.Contains(source.Reference, fence) {
+					fence += "`"
+				}
+				fmt.Fprintf(&index, " · %s %s %s", fence, source.Reference, fence)
+			} else if source.Kind != "text" {
 				fmt.Fprintf(&index, " · <%s>", source.Reference)
 			}
 			excerpt := []rune(strings.Join(strings.Fields(source.Note), " "))
@@ -101,7 +116,11 @@ func rebuildIndex(dir string) error {
 				excerpt = append(excerpt[:180], '…')
 			}
 			if len(excerpt) > 0 {
-				fmt.Fprintf(&index, "\n  %s", string(excerpt))
+				note := string(excerpt)
+				if source.Kind == "local" {
+					note = literalMarkdown.Replace(note)
+				}
+				fmt.Fprintf(&index, "\n  %s", note)
 			}
 			index.WriteString("\n")
 		}
@@ -112,6 +131,11 @@ func rebuildIndex(dir string) error {
 	index.WriteString("Source catalog: [sources.json](../sources.json).\n")
 	return writeFile(filepath.Join(dir, indexName), []byte(index.String()))
 }
+
+var literalMarkdown = strings.NewReplacer(
+	"\\", "\\\\", "<", "\\<", ">", "\\>", "&", "\\&", "`", "\\`", "*", "\\*",
+	"_", "\\_", "[", "\\[", "]", "\\]", "!", "\\!", "~", "\\~",
+)
 
 func libraryLink(label, name string) string {
 	link := url.URL{Path: "../" + name}

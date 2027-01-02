@@ -27,6 +27,12 @@ func validateSource(source Source) error {
 		if source.File == "" && source.Note == "" {
 			return errors.New("enter a text note or choose a local UTF-8 text file")
 		}
+	case "local":
+		suffix, _ := localOriginalType(source.Reference)
+		if suffix == "" || !validOriginalName(source.Reference) ||
+			source.File != "library/"+source.ID+suffix || source.Timestamp != "" || source.Image != "" {
+			return errors.New("expected a local original with a filename and its own stored file")
+		}
 	case "web", "video":
 		link, err := url.ParseRequestURI(source.Reference)
 		if err != nil || link == nil || (link.Scheme != "https" && link.Scheme != "http") || link.Hostname() == "" || link.User != nil {
@@ -36,7 +42,7 @@ func validateSource(source Source) error {
 			return errors.New("enter a video timestamp as MM:SS or H:MM:SS")
 		}
 	default:
-		return errors.New("choose text, web or video")
+		return errors.New("choose text, local, web or video")
 	}
 	return nil
 }
@@ -49,6 +55,19 @@ func addSource(dir string, request Request) error {
 	}
 	if request.Path != "" && source.Kind == "text" {
 		source.File = "library/" + source.ID + ".txt"
+	}
+	var original []byte
+	if source.Kind == "local" {
+		if request.Reference != "" || request.Timestamp != "" || request.ImagePath != "" {
+			return errors.New("a local original takes a file, title and optional note")
+		}
+		name, suffix, data, err := readLocalOriginal(request.Path)
+		if err != nil {
+			return err
+		}
+		source.Reference = name
+		source.File = "library/" + source.ID + suffix
+		original = data
 	}
 	if request.RenderedText != "" && (source.Kind != "web" || !utf8.ValidString(request.RenderedText) || strings.ContainsRune(request.RenderedText, 0)) {
 		return errors.New("rendered source text must be UTF-8 from a web source")
@@ -72,10 +91,15 @@ func addSource(dir string, request Request) error {
 		}
 	}()
 
-	if source.Kind == "text" || request.RenderedText != "" {
-		content := []byte(request.RenderedText)
+	if source.Kind == "local" || source.Kind == "text" || request.RenderedText != "" {
+		content := original
+		if request.RenderedText != "" {
+			content = []byte(request.RenderedText)
+			source.File = "library/" + source.ID + ".txt"
+		}
 		if source.Kind == "text" {
 			content = []byte(source.Note)
+			source.File = "library/" + source.ID + ".txt"
 		}
 		if source.Kind == "text" && request.Path != "" {
 			var err error
@@ -93,7 +117,6 @@ func addSource(dir string, request Request) error {
 				source.Reference = filepath.Base(request.Path)
 			}
 		}
-		source.File = "library/" + source.ID + ".txt"
 		path := filepath.Join(dir, source.File)
 		if err := writeFile(path, content); err != nil {
 			return err
