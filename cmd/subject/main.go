@@ -46,17 +46,17 @@ func run(out io.Writer, args []string) int {
 		write(out, errorView{Error: e.msg, Next: nx(e.next...)})
 		return e.code
 	}
-	write(out, data)
-	return 0
+	return write(out, data)
 }
 
-func write(out io.Writer, v any) {
+func write(out io.Writer, v any) int {
 	b, err := toon.Marshal(v)
 	if err != nil {
 		fmt.Fprintln(out, "error: could not encode the response")
-		return
+		return 1
 	}
 	fmt.Fprintln(out, strings.TrimRight(string(b), "\n"))
+	return 0
 }
 
 type errorView struct {
