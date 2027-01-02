@@ -21,7 +21,7 @@ const maxTextSize = 8 << 20
 
 func (call invocation) execute() (any, int) {
 	if call.group == "settings" {
-		return result{"root": call.root, "rootPrecedence": "--root, then TOKEN_CACHE_ROOT, then the macOS default library", "refresh": "metadata only", "acquisition": "local files and reference URLs", "portability": "one topic per folder"}, 0
+		return result{"root": call.root, "rootPrecedence": "--root, then TOKEN_CACHE_ROOT, then the macOS default library", "refresh": "metadata only", "acquisition": "local text, LightPanda rendering for eligible and authorized public HTTPS pages, and video references", "portability": "one topic per folder"}, 0
 	}
 	if problem := call.validate(); problem != "" {
 		return call.usageError(problem)
@@ -290,11 +290,19 @@ func (call invocation) source(store *cache.Store, topic cache.Topic, snapshot ca
 	if call.values["kind"] == "text" {
 		ref = call.values["reference"]
 	}
-	update, err := store.Apply(cache.Request{
+	request := cache.Request{
 		Action: "add", ID: topic.ID, Kind: call.values["kind"], Title: call.values["title"],
 		Reference: ref, Note: call.values["note"], Path: call.values["file"],
 		Timestamp: call.values["timestamp"], ImagePath: call.values["frame"],
-	})
+	}
+	if request.Kind == "web" {
+		body, err := acquireRenderedWeb(ref)
+		if err != nil {
+			return call.failure(err, call.hint("source", "add", "--help"))
+		}
+		request.RenderedText = body
+	}
+	update, err := store.Apply(request)
 	if err != nil {
 		return call.failure(err, call.hint("source", "add", "--help"))
 	}
@@ -302,6 +310,9 @@ func (call invocation) source(store *cache.Store, topic cache.Topic, snapshot ca
 	if call.text() {
 		var out strings.Builder
 		fmt.Fprintf(&out, "Saved %s · %s\n%s\n", label(source.Title), evidenceKind(source), indexStatus(selectedTopic(update).IndexState))
+		if request.RenderedText != "" {
+			fmt.Fprintln(&out, "Stored rendered main text.")
+		}
 		next(&out, "Build the index", call.command("index build", nil, call.args[0]))
 		return textView(out.String()), 0
 	}

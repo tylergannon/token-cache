@@ -51,18 +51,18 @@ var commands = []command{
 	{"topic", "export", "TOPIC DESTINATION", "Export one topic to a new portable folder. The destination must not already exist.", nil, []string{"topic export 'Rex' ./rex-bundle", "topic export 'Rex/Desktop UI' './Desktop UI export'"}},
 
 	{"source", "list", "TOPIC", "List source IDs, kinds, titles, and timestamps for a topic.", []option{limit, fields, sourceKind}, []string{"source list 'Rex'", "source list 'Rex' --kind video --fields id,title,timestamp,image"}},
-	{"source", "add", "TOPIC", "Add text or a reference. Text accepts a local UTF-8 file or note. Video requires a timestamp and accepts a local PNG/JPEG frame.", []option{
+	{"source", "add", "TOPIC", "Add evidence. Web renders an eligible public HTTPS page with LightPanda. Text accepts a local UTF-8 file or note. Video requires a timestamp and accepts a local PNG/JPEG frame.", []option{
 		sourceKind,
 		{"title", "TITLE", "Source title. Required."},
 		{"note", "TEXT", "Inline text or an annotation on a file or reference."},
 		{"file", "PATH", "Local UTF-8 text file to copy. Text only."},
 		{"reference", "TEXT", "Text provenance such as a URL or original filename. Text only."},
-		{"url", "URL", "HTTP(S) reference. Required for web and video."},
+		{"url", "URL", "For web, an eligible public HTTPS page you are authorized to access. For video, an HTTP(S) reference. Required for both."},
 		{"timestamp", "MM:SS", "Video moment in MM:SS or H:MM:SS. Required for video."},
 		{"frame", "PATH", "Local PNG or JPEG screenshot to copy. Video only."},
 	}, []string{
 		"source add 'Rex' --kind text --title 'Resume protocol' --file ./resume.txt",
-		"source add 'Rex' --kind web --title 'Documentation' --url https://example.org/docs",
+		"source add 'Rex' --kind web --title 'Documentation' --url 'https://example.org/docs?version=current'",
 		"source add 'Rex' --kind video --title 'Demo moment' --url https://example.org/demo --timestamp 01:40 --frame ./frame.png",
 	}},
 	{"source", "view", "TOPIC SOURCE", "Read source provenance, a text excerpt, or the saved frame path.", []option{full}, []string{"source view 'Rex' 'Resume protocol'", "source view 'Rex' 'Resume protocol' --full"}},

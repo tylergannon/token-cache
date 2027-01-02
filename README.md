@@ -14,7 +14,7 @@ Start with **New Cache**. Use **Cache Actions** beside **Add Source** to add a s
 
 The default library lives in `~/Library/Application Support/Token Cache/Topics`. Set `TOKEN_CACHE_ROOT` in the environment when launching the executable directly to use a different library. Each cache folder contains `topic.json`, `sources.json`, `library/`, and `index/README.md` after a build. Source paths in the catalog and index are relative. **Clone Cache** copies one cache into the local library. **Import Cache** copies an existing v1 folder into the library with a fresh identity. Child topics are independent folders.
 
-The index groups sources by type and points to the evidence. Refresh cadence and rate limits are stored as metadata. Text and screenshots come from local files, and added URLs remain references. This proof has no scheduled refresh, remote retrieval, video playback, sync, or publishing. The app does not require Mission Control. This repository contains source only; local research data and proof artifacts are not included.
+The index groups sources by type and points to the evidence. Refresh cadence and rate limits are stored as metadata. In the macOS app, text and screenshots come from local files, and added URLs remain references. This proof has no scheduled refresh, public web retrieval, video playback, sync, or publishing. The app does not require Mission Control. This repository contains source only. Local research data and proof artifacts are kept separately.
 
 ## Rebuild
 
@@ -46,6 +46,19 @@ go build -tags token_cache_axi_proof -o dist/token-cache ./cmd/token-cache
 ```
 
 Explicit JSON and TOON retain the previous structured root `--help` reference.
+
+### CLI web sources
+
+On Linux x86-64, `source add --kind web` uses LightPanda to render an eligible public HTTPS page. It saves the original URL, including the query, and the substantive visible text once the page settles. It prefers one usable `<main>` or `role="main"` landmark and falls back to visible body content. Pages with only navigation or loading text are refused.
+
+Set `TOKEN_CACHE_LIGHTPANDA` to the official Linux x86-64 executable or put it on `PATH` as `lightpanda`. The CLI verifies the executable against the pinned LightPanda 1.0.12 SHA-256 `a7b96c2317f02e88c268587a1907834b88dcb89705d402bdd8928620202cb060`. The release tag resolves to `b816f7e4bec9c002469bf69f28736fd6af5a640c`. [Official release artifact](https://github.com/lightpanda-io/browser/releases/download/1.0.12/lightpanda-x86_64-linux)
+
+```sh
+token-cache source add 'Rex' --kind web --title 'Documentation' --url 'https://example.org/docs?version=current'
+token-cache source view 'Rex' 'Documentation' --full
+```
+
+The origin must serve a successful UTF-8 `robots.txt` and UTF-8 `text/html` document. The CLI limits acquisition to eight upstream requests, including the robots check, and eight seconds. It blocks private networks, WebSockets, redirects, off-origin requests, and unsupported site policies such as CSP. HTTP failures including a subresource 429 stop acquisition. Evidence is stored after rendering and validation succeed.
 
 ### Local invocation log
 

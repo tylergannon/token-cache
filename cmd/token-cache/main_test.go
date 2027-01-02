@@ -11,6 +11,29 @@ import (
 	"github.com/toon-format/toon-go"
 )
 
+func TestSubstantiveMainText(t *testing.T) {
+	for _, status := range []string{
+		"The field ledger is loading.",
+		"Please wait. The field ledger is still loading…",
+		"Loading the document…\nPlease wait.",
+		"Progress: 70% complete.",
+	} {
+		if substantiveMainText(status) {
+			t.Errorf("accepted a loading-only main: %q", status)
+		}
+	}
+	for _, passage := range []string{
+		"The field ledger is loading. The current balance is 230 units.",
+		"Loading the document requires a stable network connection.",
+		"The field ledger is loading a set of corrected totals.",
+		"Progress: 70% complete. The remaining work is the quarterly audit.",
+	} {
+		if !substantiveMainText(passage) {
+			t.Errorf("rejected substantive main text: %q", passage)
+		}
+	}
+}
+
 func TestCommandWorkflow(t *testing.T) {
 	base := t.TempDir()
 	root := filepath.Join(base, "Topics")
@@ -50,7 +73,12 @@ func TestCommandWorkflow(t *testing.T) {
 	if full["text"] != body {
 		t.Fatal("full citation must follow the local stored text")
 	}
-	call(0, "source", "add", topic, "--kind", "web", "--title", "An article", "--url", "https://example.org")
+	rejected := call(1, "source", "add", topic, "--kind", "web", "--title", "An article", "--url", "https://127.0.0.1")
+	if !strings.Contains(rejected["error"].(string), "public HTTPS") {
+		t.Fatalf("out-of-scope web add did not explain its restriction: %v", rejected)
+	}
+	call(0, "index", "follow", topic, "A detail")
+	call(0, "source", "add", topic, "--kind", "video", "--title", "A recording", "--url", "https://example.org", "--timestamp", "01:40")
 	call(1, "index", "follow", topic, "A detail")
 	call(0, "policy", "set", topic, "--cadence", "Weekly", "--rate-limit", "One a day")
 	after := call(0, "policy", "set", topic, "--cadence=")["policy"].(map[string]any)
