@@ -175,7 +175,17 @@ func copyContents(from, dest string) error {
 		if err := validateSource(source); err != nil {
 			return fmt.Errorf("source %q: %w", source.Title, err)
 		}
-		for _, name := range []string{source.File, source.Image} {
+		files := []string{source.File, source.Image}
+		if source.Video != nil {
+			if !source.HasVideoDerivatives(dest) {
+				return fmt.Errorf("invalid video derivatives for source %q", source.Title)
+			}
+			files = append(files, source.Video.TranscriptPath())
+			for _, at := range source.Video.FrameTimesMS {
+				files = append(files, source.Video.FramePath(at))
+			}
+		}
+		for _, name := range files {
 			if name == "" {
 				continue
 			}

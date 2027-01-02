@@ -59,6 +59,18 @@ token-cache index follow 'Rex' 'Original field report'
 
 Use `source list 'Rex' --kind local` to browse original files. A registered Subject library can find them by title or original filename in the index. Use `--kind text` for text notes or a local UTF-8 file with a readable CLI excerpt.
 
+### CLI local video derivatives
+
+Use `source derive` on a retained local MP4 with audio up to two minutes long. The command uses FFmpeg from PATH and a local Python interpreter with faster-whisper. Pass an existing local CTranslate2 model folder with `--model` and choose its Python environment with `--python` if needed. The command runs offline.
+
+```sh
+token-cache source derive 'Rex' 'Recorded demo' --model ./whisper-model --python ./speech-env/bin/python
+token-cache index build 'Rex'
+token-cache index follow 'Rex' 'Recorded demo' --full
+```
+
+The original source keeps its ID and bytes. Its citation links a WebVTT transcript and up to eight PNG stills sampled within speech cues. Use `subject NAME search --in all WORDS` for transcript text in a registered library. Repeating a successful derive reads the existing artifacts. If a stored artifact is unavailable, restore it from a verified copy before retrying.
+
 ### CLI web sources
 
 On Linux x86-64, `source add --kind web` uses LightPanda to render an eligible public HTTPS page. It saves the original URL, including the query, and the substantive visible text once the page settles. It prefers one usable `<main>` or `role="main"` landmark and falls back to visible body content. Pages with only navigation or loading text are refused.

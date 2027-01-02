@@ -66,6 +66,10 @@ var commands = []command{
 		"source add 'Rex' --kind web --title 'Documentation' --url 'https://example.org/docs?version=current'",
 		"source add 'Rex' --kind video --title 'Demo moment' --url https://example.org/demo --timestamp 01:40 --frame ./frame.png",
 	}},
+	{"source", "derive", "TOPIC SOURCE", "Generate a timestamped transcript and stills from a retained local MP4.", []option{
+		{"model", "DIRECTORY", "An existing local faster-whisper CTranslate2 model directory."},
+		{"python", "PATH", "A local Python interpreter with faster-whisper. Defaults to python3."},
+	}, []string{"source derive 'Rex' 'Recorded demo' --model ./whisper-model"}},
 	{"source", "view", "TOPIC SOURCE", "Read source provenance, a text excerpt, or the path to a stored original or frame.", []option{full}, []string{"source view 'Rex' 'Resume protocol'", "source view 'Rex' 'Resume protocol' --full"}},
 	{"index", "build", "TOPIC", "Rebuild the Markdown routing index for a topic.", nil, []string{"index build 'Rex'", "index build 'Rex/Desktop UI'"}},
 	{"index", "view", "TOPIC", "Show index freshness and the Markdown routing index.", []option{full}, []string{"index view 'Rex'", "index view 'Rex' --full"}},

@@ -128,6 +128,8 @@ func (s *Store) perform(request Request) (string, string, error) {
 		return id, "Source saved to the local cache.", addSource(dir, request)
 	case "index":
 		return id, "Local index rebuilt.", rebuildIndex(dir)
+	case "derive":
+		return id, "Local video derivatives saved.", saveVideoDerivatives(dir, request.VideoOutput)
 	case "metadata":
 		var item manifest
 		if err := readJSON(filepath.Join(dir, manifestName), &item); err != nil {
@@ -212,6 +214,18 @@ func (s *Store) snapshot(selected, message string) (Snapshot, error) {
 			topic.IndexState, err = currentIndexState(filepath.Join(dir, indexName), sources)
 			if err != nil {
 				return Snapshot{}, err
+			}
+		}
+		if topic.IndexState == "current" {
+			for _, source := range sources.Sources {
+				if source.Video == nil {
+					continue
+				}
+				if err := source.CheckVideoDerivativeFiles(absoluteDir); err != nil {
+					topic.IndexState = "stale"
+					topic.IndexArtifactError = err.Error()
+					break
+				}
 			}
 		}
 		catalogs[topic.ID] = sources

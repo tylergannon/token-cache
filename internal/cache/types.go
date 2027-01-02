@@ -13,6 +13,8 @@ type Topic struct {
 	IndexState  string `json:"indexState"`
 	Path        string `json:"path"`
 	SourceCount int    `json:"sourceCount"`
+
+	IndexArtifactError string `json:"-"`
 }
 
 type Source struct {
@@ -24,6 +26,8 @@ type Source struct {
 	Note      string `json:"note"`
 	File      string `json:"file"`
 	Image     string `json:"image"`
+
+	Video *VideoDerivatives `json:"videoDerivatives,omitempty"`
 }
 
 type Request struct {
@@ -43,6 +47,8 @@ type Request struct {
 	RenderedText  string `json:"-"`
 	KeepCadence   bool   `json:"keepCadence"`
 	KeepRateLimit bool   `json:"keepRateLimit"`
+
+	VideoOutput *GeneratedVideo `json:"-"`
 }
 
 type Snapshot struct {

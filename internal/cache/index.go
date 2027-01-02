@@ -39,6 +39,10 @@ func currentIndexState(path string, sources catalog) (string, error) {
 }
 
 func readIndex(topic Topic, sources catalog) (string, error) {
+	if topic.IndexArtifactError != "" {
+		return "This index is out of date. Restore the unavailable video artifacts before following citations.\n\n" +
+			topic.IndexArtifactError + "\n", nil
+	}
 	data, err := readFile(filepath.Join(topic.Path, indexName))
 	if err != nil {
 		return "", err
@@ -110,6 +114,15 @@ func rebuildIndex(dir string) error {
 				fmt.Fprintf(&index, " · %s %s %s", fence, source.Reference, fence)
 			} else if source.Kind != "text" {
 				fmt.Fprintf(&index, " · <%s>", source.Reference)
+			}
+			if source.Video != nil {
+				if err := source.CheckVideoDerivativeFiles(dir); err != nil {
+					return err
+				}
+				fmt.Fprintf(&index, " · %s", libraryLink("Timestamped transcript", source.Video.TranscriptPath()))
+				for _, at := range source.Video.FrameTimesMS {
+					fmt.Fprintf(&index, " · %s", libraryLink("Still at "+VideoTime(at), source.Video.FramePath(at)))
+				}
 			}
 			excerpt := []rune(strings.Join(strings.Fields(source.Note), " "))
 			if len(excerpt) > 180 {
